@@ -4975,10 +4975,13 @@ Definition fast_acos_val0 (fma : bool) (x : f64) : option (f64 * f64 * Z * f64) 
 (** [fn fast_atan_dir2(x: f64, up: bool) -> Option<f64>], the same for
     [asin], [acos] and [atan2], and [fn fast_atan_near2(x: f64) ->
     Option<f64>] and the others, as [DyadicExp.fast_sinh_dir], where
-    [x.abs()] is [fabs x]. In those of [atan], [up != x.is_sign_negative()]
-    is [xorb up (Bsign x)], as [x] is not NaN here. In those of [asin] and
-    [atan2], [up != (x < 0.0)] is [xorb up (lt x zero)], and the same of
-    [y] in [atan2]. [FastAtan.v] proves those of [atan] and [atan2], and
+    [x.abs()] is [fabs x]. Those of [atan] here and below, and [asin]'s
+    stage 0 rounded down or up ([fast_asin_dir0] below), read the sign
+    bit of [x]: [up != x.is_sign_negative()] is [xorb up (Bsign x)], as
+    [x] is not NaN here. The other stages of [asin] (these two and
+    [fast_asin_near0]) and those of [atan2] compare: [up != (x < 0.0)] is
+    [xorb up (lt x zero)], and in [atan2], [up != (y < 0.0)] is [xorb up
+    (lt y zero)]. [FastAtan.v] proves those of [atan] and [atan2], and
     [FastAsin.v] those of [asin] and [acos]. *)
 Definition fast_atan_dir2 (fma : bool) (x : f64) (up : bool) : option f64 :=
   match fast_atan_pos fma (fabs x) with
@@ -5093,13 +5096,14 @@ Definition fast_atan2_near1 (fma : bool) (y x : f64) : option (option f64) :=
 (** [fn fast_asin_dir0(x: f64, up: bool) -> Option<f64>], the same for
     [acos], and [fn fast_asin_near0(x: f64) -> Option<f64>] and the
     other, as the first stages above, where [let (h, l, e, err) =
-    fast_asin_pos0(..)] is the [let], and [up != (x < 0.0)] is [xorb up
-    (lt x zero)] as in [asin]'s second stages. [FastAsin.v] proves
-    them. *)
+    fast_asin_pos0(..)] is the [let]. In [fast_asin_dir0], [up !=
+    x.is_sign_negative()] is [xorb up (Bsign x)], as in [atan]'s stages,
+    and in [fast_asin_near0], [x < 0.0] is [lt x zero], as in [asin]'s
+    second stages. [FastAsin.v] proves them. *)
 Definition fast_asin_dir0 (fma : bool) (x : f64) (up : bool) : option f64 :=
   let '(h, l, e, err) := fast_asin_pos0 fma (fabs x) in
-  match Fast.round_dir_err h l e err (xorb up (lt x zero)) with
-  | Some r => Some (if lt x zero then opp r else r)
+  match Fast.round_dir_err h l e err (xorb up (Bsign x)) with
+  | Some r => Some (Fast.xor_sign r x)
   | None => None
   end.
 Definition fast_acos_dir0 (fma : bool) (x : f64) (up : bool) : option f64 :=

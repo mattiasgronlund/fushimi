@@ -34,7 +34,8 @@ From Flocq Require Import Core.Core IEEE754.BinarySingleNaN Sterbenz.
 From Fushimi Require Import Model Mpfr Elementary AtanReal AtanIdent TwoSum TwoProduct DyDriver
   NearF64 NearCells FastRound FastRoundErr FastDiv FastHypPos FastAtanTables FastAtanIdent
   FastAtanCore FastAtanAsm FastDdSqrt.
-From Fushimi Require DyExp DyPown DyAtanTiny DyExpRules FastExpErr MulRuTiny FastLogNorm PiBounds.
+From Fushimi Require DyExp DyPown DyAtanTiny DyExpRules FastExpErr MulRuTiny FastLogNorm PiBounds
+  Encoding.
 From Fushimi Require Import FastAsinReal FastAsinAngle FastAsinSqrt FastAsinQuot FastAsinPoly.
 
 Open Scope R_scope.
@@ -883,6 +884,33 @@ destruct (lt x zero) eqn:L.
   rewrite Bool.xorb_false_r in Hr. exact Hr.
 Qed.
 
+(** [odd_dir] with the direction and the negation taken from the sign bit
+    of [x], as in [asin]'s stage 0 rounded down or up. That bit is the
+    test [x < 0] for a finite [x <> 0] ([Encoding.Bsign_lt_zero]), and
+    [Fast.xor_sign r x] negates [r] where it is set
+    ([Encoding.xor_sign_eq]). *)
+Local Lemma odd_dir_bit :
+  forall (P : R -> Prop) f pos (x : f64) up v,
+  pos_bound P f pos -> (forall r, f (- r) = - f r) -> is_finite x = true ->
+  B2R x <> 0 -> P (Rabs (B2R x)) ->
+  match pos (fabs x) with
+  | Some (h, l, e, err) =>
+    match Fast.round_dir_err h l e err (xorb up (Bsign x)) with
+    | Some r => Some (Fast.xor_sign r x)
+    | None => None
+    end
+  | None => None
+  end = Some v ->
+  rounds up (f (B2R x)) v.
+Proof.
+intros P f pos x up v HP O Fx Hz Hx H.
+apply (odd_dir P f pos x up v HP O Fx Hx).
+rewrite <- (Encoding.Bsign_lt_zero x Fx Hz).
+destruct (pos (fabs x)) as [[[[h l] e] err]|]; [|discriminate H].
+destruct (Fast.round_dir_err h l e err (xorb up (Bsign x))) as [r|]; [|discriminate H].
+rewrite Encoding.xor_sign_eq in H. exact H.
+Qed.
+
 Local Lemma odd_near :
   forall (P : R -> Prop) f pos x v,
   pos_bound P f pos -> (forall r, f (- r) = - f r) -> is_finite x = true ->
@@ -918,6 +946,13 @@ Qed.
 Local Definition asin_P (r : R) : Prop := bpow radix2 (-27) <= r <= 1.
 Local Definition acos_P (r : R) : Prop := Rabs r <= 1.
 
+(** [x <> 0] where [2^-27 <= |x|], the range of [asin]'s theorems. *)
+Local Lemma asin_nonzero :
+  forall x : f64, bpow radix2 (-27) <= Rabs (B2R x) -> B2R x <> 0.
+Proof.
+intros x Hx Hz. rewrite Hz, Rabs_R0 in Hx. pose proof (bpow_gt_0 radix2 (-27)). lra.
+Qed.
+
 (** [fast_asin_pos0], which has no [None], as a [pos] of [pos_bound]. *)
 Local Lemma asin_pos0_bound :
   forall fma, pos_bound asin_P asin (fun t => Some (DyadicAtan.fast_asin_pos0 fma t)).
@@ -935,10 +970,11 @@ Theorem fast_asin_dir_correct :
   rounds up (asin (B2R x)) v.
 Proof.
 intros fma x up v Fx Hx H.
+pose proof (asin_nonzero x (proj1 Hx)) as Hz.
 unfold DyadicAtan.fast_asin_dir in H.
 destruct (DyadicAtan.fast_asin_dir0 fma x up) as [w|] eqn:E0; cbv beta iota in H.
 - injection H as <-.
-  exact (odd_dir asin_P asin _ x up w (asin_pos0_bound fma) asin_opp Fx Hx E0).
+  exact (odd_dir_bit asin_P asin _ x up w (asin_pos0_bound fma) asin_opp Fx Hz Hx E0).
 - exact (odd_dir asin_P asin _ x up v (fast_asin_pos_correct fma) asin_opp Fx Hx H).
 Qed.
 

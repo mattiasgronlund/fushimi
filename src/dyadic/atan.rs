@@ -1160,9 +1160,10 @@ fn stage1_enabled() -> bool {
 // atan x, asin x, acos x and atan2(y, x) rounded toward +∞ if `up` and toward -∞ otherwise, and
 // to nearest, by the fast paths, or `None` where the rounding test fails or the fast path does
 // not apply. atan and asin are odd, and atan2 has the sign of y: for x < 0, f(x) rounded up is
-// -f(-x) rounded down. atan's direction and the sign of its result come from the sign bit of x,
-// with no jump on it (`xor_sign`). That differs from x < 0 only at x = -0, which the rule for a
-// tiny |x| takes before the fast paths, and at a NaN, which the rules take first.
+// -f(-x) rounded down. atan's direction and the sign of its result, and those of asin's stage 0
+// rounded down or up, come from the sign bit of x, with no jump on it (`xor_sign`). That differs
+// from x < 0 only at x = -0, which the rules for a tiny |x| take before the fast paths, and at a
+// NaN, which the rules take first.
 // In a crate that links `cr`, built for Haswell, atan rounded down or up then took one
 // conditional branch, about half a mispredicted branch and 1.51 instructions fewer per call than
 // with a jump on x < 0, on sets of 4,096 calls of random sign in [-10, 10) and [-1, 1) and
@@ -1173,15 +1174,33 @@ fn stage1_enabled() -> bool {
 // replaced took no jump either. Built for x86-64 with the dispatch, rounded down or up went the
 // same in its copies with and without FMA, and to nearest took 1.00 fewer with FMA and 4.00
 // fewer without, where Haswell took 2.00 fewer (cachegrind, row 193).
-// asin and atan2 keep the comparison. With `xor_sign` there, in the FMA copy of the build for
-// x86-64 with the dispatch, LLVM moved the restore of asin's stage 0 into a tail it shares with
-// the case |x| = 1 (±π/2), which the fast path reaches by a jump, and asin to nearest took 1.97
-// more instructions per call on random x in [-1, 1), and up to 1.99 more on the other sets that
-// were counted. atan2, with the sign bit of y, built for Haswell, took one branch and about half
-// a mispredicted branch fewer per call rounded down or up on random y and x in [-10, 10), but
-// 2.17 to 4.25 more mispredicted branches per call on its hard cases rounded up: more than two
-// layouts of the same code differed by, in code that the change left as it was, which a timing
-// run is to decide (cachegrind, row 193).
+// In that crate, built for Haswell, asin rounded down or up took 0.99 conditional branches and
+// about half a mispredicted branch fewer per call than with a jump on x < 0 in stage 0, with 1.49
+// instructions fewer on 4,096 calls of random x in [-1, 1) and 1.50 fewer of random sign in
+// (1 - 2^-8, 1] and log-uniform in [2^-26, 2^-8), and 0.89 branches, 0.44 to 0.45 mispredicted
+// ones and 1.34 instructions fewer of random sign log-uniform in [2^-30, 1). On x in [0, 1) and
+// on the 42,020 arguments of solidcore's acos calls, 1,292 of them negative, it took about one
+// branch and 0.99 instruction fewer. Built for x86-64 with the dispatch, its copies with and
+// without FMA took the same steps, to 0.01 per call in instructions and branches and to 0.02 in
+// mispredicted ones. One set went the other way in the copy without FMA only: on the last six
+// arguments of `HARD_CASES` in `atan/tests.rs`, cycled (one that stage 0 rounds, and five below
+// 2^-27 in absolute value, one of them negative), `Interval::asin` of a point took 0.33 more
+// mispredicted branches per call, all in `asin_dir`, with 0.33 fewer instructions and branches;
+// the other builds took 0.33 to 0.34 fewer instructions, 0.33 fewer branches and as many
+// mispredicted ones as before. A timing run is to decide what that costs (cachegrind, row 193).
+// Stage 2 of asin, asin to nearest and atan2 keep the comparison. With `xor_sign` in asin's
+// stage 2 too, in both copies of the build for x86-64 with the dispatch, LLVM computed the sign
+// mask above stage 0's rounding tests, so also on calls where they fail, and stage 0 jumped to a
+// tail that it shared with the restore of stage 2: asin rounded down or up took 0.97 more
+// instructions per call on CORE-MATH's hard cases, and `Interval::asin` of a point 1.95 more.
+// With it to nearest, in the FMA copy of that build, LLVM moved the restore of stage 0 into a
+// tail that it shared with the case |x| = 1 (±π/2), which the fast path reaches by a jump, and
+// asin to nearest took 1.97 more instructions per call on random x in [-1, 1), and up to 1.99
+// more on the other sets that were counted. atan2, with the sign bit of y, built for Haswell,
+// took one branch and about half a mispredicted branch fewer per call rounded down or up on
+// random y and x in [-10, 10), but 2.17 to 4.25 more mispredicted branches per call on its hard
+// cases rounded up: more than two layouts of the same code differed by, in code that the change
+// left as it was, which a timing run is to decide (cachegrind, row 193).
 // `rocq/theories/FastAtan.v` and `rocq/theories/FastAsin.v` prove that they
 // return those roundings, for 2^-27 <= |x| < 2^54 for atan, finite y and x other than 0 for
 // atan2, 2^-27 <= |x| <= 1 for asin and |x| <= 1 for acos (`fast_atan_dir_correct` and the
@@ -1272,8 +1291,8 @@ fn fast_asin_dir0<const FMA: bool>(x: f64, up: bool) -> Option<f64> {
         return None;
     }
     let (h, l, e, err) = fast_asin_pos0::<FMA>(x.abs());
-    let r = round_dir_err(h, l, e, err, up != (x < 0.0))?;
-    Some(if x < 0.0 { -r } else { r })
+    let r = round_dir_err(h, l, e, err, up != x.is_sign_negative())?;
+    Some(xor_sign(r, x))
 }
 
 // Always inlined, as `fast_atan_dir` and `fast_acos_val0`: built for haswell with the `cfg_attr`

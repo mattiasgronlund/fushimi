@@ -12,12 +12,13 @@
 // also call `round_dir_signed_branch` and `round_near_signed_branch`, which branch on the sign of
 // h. They do so where the forms without the branch cost more; the callers' comments say which.
 // sinh and tanh, asinh and atanh near 0, and atan round f(|x|) and put the sign of x back on the
-// result with `xor_sign`, rounded down, up or to nearest. So does cbrt rounded to nearest. cbrt
-// rounded down or up keeps `if x < 0.0 { -r } else { r }`, row 167's form: built for Haswell,
-// that is a blend with no jump. asin keeps that form too, and atan2 the same with y in place of
-// x, though built for Haswell it is a jump on the sign there rounded down or up, and a blend
-// with no jump to nearest: the comment above `fast_atan_dir` in atan.rs gives the counts with
-// `xor_sign` there. acos, whose result is not negative, puts no sign back.
+// result with `xor_sign`, rounded down, up or to nearest. So do cbrt rounded to nearest and
+// asin's first stage (stage 0, `fast_asin_dir0`) rounded down or up. cbrt rounded down or up
+// keeps `if x < 0.0 { -r } else { r }`, row 167's form: built for Haswell, that is a blend with
+// no jump. asin's second stage and asin to nearest keep that form as well, and atan2 the same
+// with y in place of x, though built for Haswell it is a jump on the sign there rounded down or
+// up, and a blend with no jump to nearest: the comment above `fast_atan_dir` in atan.rs gives
+// the counts with `xor_sign` there. acos, whose result is not negative, puts no sign back.
 //
 // A fast path computes a scaled result y = f(x) 2^-e, for an integer e in [-1021, 1022], as an
 // unevaluated sum h + l of two `f64`s with h = RN(h + l), 1/2 < h < 2, and a proved bound
@@ -519,11 +520,11 @@ pub(crate) fn round_near_wide_err(h: f64, l: f64, e: i64, err: f64) -> Option<f6
 
 /// r with its sign bit xored with that of s: -r where s has its sign bit set, and r otherwise,
 /// for every r, NaNs and infinities included.
-// sinh and tanh, asinh and atanh near 0, atan, and cbrt to nearest (the top of this file) round
-// f(|x|) and put the sign of x back with this, rather than with `if x < 0.0 { -r } else { r }`.
-// Rounded down or up, there the compare x < 0 also chose the direction of the rounding, and
-// with its two uses LLVM lowered the select to a jump on the sign of x, which is unpredictable
-// on arguments of mixed signs (row 117).
+// sinh and tanh, asinh and atanh near 0, atan, asin's first stage rounded down or up, and cbrt to
+// nearest (the top of this file) round f(|x|) and put the sign of x back with this, rather than
+// with `if x < 0.0 { -r } else { r }`. Rounded down or up, there the compare x < 0 also chose
+// the direction of the rounding, and with its two uses LLVM lowered the select to a jump on the
+// sign of x, which is unpredictable on arguments of mixed signs (row 117).
 // Built for Haswell, with the direction `up != x.is_sign_negative()`, that direction and this
 // mask share one test of the sign bit of x, and the restore takes no jump. In a crate that
 // links `cr`, built for Haswell, sinh and tanh rounded down or up then take one conditional
@@ -532,7 +533,8 @@ pub(crate) fn round_near_wide_err(h: f64, l: f64, e: i64, err: f64) -> Option<f6
 // sign near 0, take 1.51 fewer instructions, one branch fewer and 0.50 fewer mispredicted ones.
 // Rounded to nearest, these four and cbrt take 1.00 fewer instructions per call, and as many
 // branches, on each of those sets of random x whose calls reach the restore (cachegrind,
-// row 192). atan's counts are in the comment above `fast_atan_dir` in atan.rs (row 193).
+// row 192). atan's and asin's counts are in the comment above `fast_atan_dir` in atan.rs
+// (row 193).
 #[inline(always)]
 pub(crate) fn xor_sign(r: f64, s: f64) -> f64 {
     f64::from_bits(r.to_bits() ^ (s.to_bits() & (1 << 63)))
