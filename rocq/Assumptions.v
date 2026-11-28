@@ -13,8 +13,8 @@
     its exponential and hyperbolic functions, [DyConst.v], [DyExpRules.v],
     [DyExp.v], [DyHyp.v], those about its logarithms, [DyLog.v] and [DyLogHyp.v],
     those about π and its inverse trigonometric functions, [DyConstPi.v],
-    [DyAtan.v], [DyAsin.v], [DyAtanEnclSome.v] and [DyAtanSome.v], the
-    one about its trigonometric functions,
+    [DyAtan.v], [DyAsin.v], [DyAtanEnclSome.v], [DyAtanSome.v] and
+    [DyAsinSome.v], the one about its trigonometric functions,
     [DyTrig.v], those about its powers, [DyPown.v], [DyPowMaybe.v] and
     [DyPow.v], those
     about its functions rounded to nearest, from [DyDriverNear.v] to
@@ -49,7 +49,7 @@ From Fushimi Require Import Encoding AddRu SubRu TwoProduct MulRu DivRu SqrtRdRu
   PointTheorems PointDec PointValid.
 From Fushimi Require Limbs KnuthStep Knuth NatOps DyRound DyConv DyIsqrt DyOps DyDriver
   DyConst DyExpRules DyExp DyHyp DyLog DyLogHyp DyConstPi DyAtan DyAsin DyAtanEnclSome DyAtanSome
-  DyTrig DyPown DyPowMaybe DyPow
+  DyAsinSome DyTrig DyPown DyPowMaybe DyPow
   DyDriverNear DyExpNear DyLogNear DyAtanNear DyTrigNear DyPowNearExact DyPowNear CrPow DyPoint
   DyPointDec.
 From Fushimi Require RootReal RootRound DyIcbrt DyCbrt DyHypotExact DyHypotOdd DyHypot CrRoot.
@@ -697,6 +697,10 @@ Print Assumptions DyAtanSome.atan_dir_some.
 Print Assumptions DyAtanSome.atan_near_some.
 Print Assumptions DyAtanSome.atan2_dir_some.
 Print Assumptions DyAtanSome.atan2_near_some.
+Print Assumptions DyAsinSome.asin_dir_some.
+Print Assumptions DyAsinSome.asin_near_some.
+Print Assumptions DyAsinSome.acos_dir_some.
+Print Assumptions DyAsinSome.acos_near_some.
 Print Assumptions DyTrig.sin_dir_correct.
 Print Assumptions DyTrig.sin_dir_side.
 Print Assumptions DyTrig.sin_dir_strict.
