@@ -71,7 +71,7 @@ From Fushimi Require FastDdSqrt FastLogDd AsinhTaylor FastAhypOdd FastAhypNear1 
   FastAhypAtanh FastAhyp.
 From Fushimi Require FastAtanTables FastAtanPoly FastAtanCore FastAtan AsinSeries FastAsinTable
   FastAsinPolyGappa FastAsinPolyTail FastAsinPolyRed FastAsinPolyB FastAsinPoly FastAsin AtanExactDiv
-  AtanPiConst.
+  AtanPiConst FastAtanIndex FastAsinIndex.
 From Fushimi Require FastRoundSubBits FastRoundSubCommon FastRoundSub FastRoundWide FastRoundWideErr
   FastExpEdge FastExpByEdge.
 From Fushimi Require KahanMcDonald DyTrigPos SideTight SideTheorems DyPointSide.
@@ -607,6 +607,10 @@ Print Assumptions FastAtan.fast_atan2_dir_correct.
 Print Assumptions FastAtan.fast_atan2_near_correct.
 Print Assumptions FastAtan.fast_atan2_dir_fma.
 Print Assumptions FastAtan.fast_atan2_near_fma.
+Print Assumptions FastAtanIndex.fast_atan_index.
+Print Assumptions FastAtanIndex.fast_atan_pos_arg.
+Print Assumptions FastAtanIndex.fast_atan2_pos_arg.
+Print Assumptions FastAtanIndex.fast_asin_atan_arg.
 Print Assumptions AtanExactDiv.exact_div_correct.
 Print Assumptions AtanExactDiv.exact_div_fma.
 Print Assumptions AtanPiConst.pi_bounds_correct.
@@ -641,6 +645,7 @@ Print Assumptions FastAsin.fast_acos_dir_correct.
 Print Assumptions FastAsin.fast_acos_near_correct.
 Print Assumptions FastAsin.fast_acos_dir_fma.
 Print Assumptions FastAsin.fast_acos_near_fma.
+Print Assumptions FastAsinIndex.fast_asin_index.
 Print Assumptions DyExpRules.near_one_fma_eq.
 Print Assumptions DyExp.exp_dir_correct.
 Print Assumptions DyExp.exp_dir_side.

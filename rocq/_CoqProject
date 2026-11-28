@@ -306,6 +306,8 @@ theories/FastAsinPolyRed.v
 theories/FastAsinPolyB.v
 theories/FastAsinPoly.v
 theories/FastAsin.v
+theories/FastAtanIndex.v
+theories/FastAsinIndex.v
 theories/DyExp.v
 theories/DyHyp.v
 theories/DyLogRules.v
