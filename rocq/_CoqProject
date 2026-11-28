@@ -374,6 +374,7 @@ theories/MidRound.v
 theories/MidQuot.v
 theories/DyAtanMidQ.v
 theories/DyAtanNear.v
+theories/DyNoPanic.v
 theories/DyTrigNear.v
 theories/DyPowNearExact.v
 theories/DyPowNear.v
