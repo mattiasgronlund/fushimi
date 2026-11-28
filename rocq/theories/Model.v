@@ -4418,7 +4418,9 @@ Definition no_halve : f64 := from_bits 0x3fc0000000000000.
 
 (** [fn terms<N>(z: &Encl<N>) -> u64], where [-bits - z.hi.exp], which
     is positive there, and [64 * N as u64 + 3 + e], which is below
-    [2^64], are computed without a check. *)
+    [2^64], are computed without a check. The [u64] [/] is [Z.div],
+    whose quotient by 0 is 0 where the Rust panics; the divisor [e] is
+    above 0 ([DyAtanEnclSome.terms_div_pos]). *)
 Definition terms (n : nat) (z : Dyadic.encl) : Z :=
   if Dyadic.is_zero n (Dyadic.en_hi z) then 1
   else if - (64 * Z.of_nat n) <=? Dyadic.dy_exp (Dyadic.en_hi z) then 14 * Z.of_nat n + 2
@@ -4604,7 +4606,10 @@ Definition A11 : Z := 0x3fb745d1745d1746.
 (** [ATAN_TABLE] of [src/dyadic/atan/tables.rs], atan(i/64) in
     double-double for [i] in [0, 64], and [ATAN_TABLE[i as usize]] read
     with [f64::from_bits], where the index cannot be out of bounds.
-    [FastAtanTables.v] proves it. *)
+    [FastAtanTables.v] proves it. [FastAtanIndex.fast_atan_index] shows
+    that [i] is in [[0, 64]] for the arguments of [fast_atan_core] and
+    [fast_atan1] in [FastAtanIndex.core_arg], so that the default of
+    [nth] in [atbl] is not taken there. *)
 Definition ATAN_TABLE : list (Z * Z) := [
   (0x0000000000000000, 0x0000000000000000);
   (0x3f8fff555bbb729b, 0xbc2220c39d4dff50);
@@ -4920,8 +4925,9 @@ Definition err60 : f64 := from_bits 0x3c30000000000000.
     [ASIN_TABLE[j].map(f64::from_bits)] read as [asin_coef j k] for [k]
     from 0 to 7. The defaults of [nth] are never taken: [j] is in
     [[0, 64]] for the [t] in [[2^-27, 1)] that stage 0 gives
-    [fast_asin_poly] ([FastAsinPolyTail.idx] and
-    [FastAsinPolyRed.reduce_B]). [FastAsinTable.v] bounds the rows. *)
+    [fast_asin_poly] ([FastAsinIndex.fast_asin_index], from
+    [FastAsinPolyTail.idx] and [FastAsinPolyRed.reduce_B]).
+    [FastAsinTable.v] bounds the rows. *)
 Definition ASIN_TABLE : list (list Z) := ModelAsinTable.ASIN_TABLE.
 
 Definition asin_coef (j : Z) (k : nat) : f64 :=
@@ -5195,7 +5201,12 @@ Definition exact_div (fma : bool) (y x : f64) : option f64 :=
     the functions below pass [false]:
     [FastAtan.fast_atan_dir_fma], [FastAsin.fast_asin_dir_fma] and the
     others show that [true] gives the same result at every argument that
-    reaches it. *)
+    reaches it.
+
+    [DyAtanSome.v] and [DyAsinSome.v] show that [atan_dir], [atan_near],
+    [atan2_dir], [atan2_near], [asin_dir], [asin_near], [acos_dir] and
+    [acos_near] after the section return [Some] at every argument
+    ([DyAtanSome.atan_dir_some] and the others). *)
 Section Driver.
 Variable ziv : (nat -> option Dyadic.encl) -> bool -> nat -> option f64.
 

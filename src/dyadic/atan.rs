@@ -38,9 +38,9 @@
 // `rocq/theories/Model.v` transcribes each function of this file except the tests, so it has
 // to be updated along with them. `rocq/theories/DyAtan.v` and `rocq/theories/DyAsin.v` prove
 // that each of the four functions, at finite arguments in its domain (y != 0 or x > 0 for
-// atan2) and where it does not panic, returns a value on the side of its result that the
-// rounding is on, and, where a rule settles the arguments or a rounding test of `ziv` passes,
-// its result rounded as `mpfr_round` in `rocq/theories/Mpfr.v` says. The rules that return
+// atan2), returns, wherever it returns, a value on the side of its result that the rounding is
+// on, and, where a rule settles the arguments or a rounding test of `ziv` passes, its result
+// rounded as `mpfr_round` in `rocq/theories/Mpfr.v` says. The rules that return
 // ±π/4, ±π/2, ±3π/4 or ±π rounded, among them that of atan at |x| >= `HUGE_ATAN`, whose
 // result rounds as ±π/2 does (`atan_huge_post` in `DyAtan.v`), take the rounded multiple of π
 // from the constants of `pi_times`, not from `ziv`. `DyAtan.v` and `DyAsin.v` build on
@@ -66,7 +66,21 @@
 // (x^2 - y^2) / (x^2 + y^2) for atan2(y, x), and so is cos r = x for acos x, and
 // `cos_irrational` in `rocq/theories/CosIrrational.v` shows that cos r is irrational for every
 // rational r other than 0. Other than that, it is not proved that a test passes by the cap of
-// `ziv` or of `ziv_near`, nor that the evaluations do not panic.
+// `ziv` or of `ziv_near`.
+//
+// `rocq/theories/DyAtanSome.v` and `rocq/theories/DyAsinSome.v` prove that the models of the
+// four functions, in both directions and to nearest, return at every argument, so that they do
+// not panic at an `assert!` or `expect` of this file, of `src/dyadic.rs` or of `src/limbs.rs`.
+// They build on `rocq/theories/DyNoPanic.v` for the operations of `Encl`, π and `ziv` and
+// `ziv_near`, and on `rocq/theories/DyAtanEnclSome.v` for `series`, `atan_series` and
+// `atan_encl`, which also shows that `terms` divides by a positive `e`.
+// `rocq/theories/FastAtanIndex.v` and `rocq/theories/FastAsinIndex.v` prove that the indices of
+// `ATAN_TABLE` and `ASIN_TABLE` are in bounds where `fast_atan_core` and `fast_atan1` are given
+// a `th` in [2^-61, 129/128] and `fast_asin_poly` a `t` in [2^-27, 1). That the fast path gives
+// them only arguments in those ranges, that the copy with `FMA` true does not panic either,
+// and, as for the rest of the kernel, that the slices of limbs are indexed in bounds and that,
+// with overflow checks, the integer arithmetic that `Model.v` computes without a check does not
+// overflow, are checked by reading.
 //
 // atan, asin, acos and atan2 try a fast path after their rules and before `ziv` and `ziv_near`
 // (`fast_atan_dir`, `fast_atan_near` and the others), with the rounding tests of
@@ -202,7 +216,8 @@ fn terms<const N: usize>(z: &Encl<N>) -> u64 {
     } else if z.hi.exp >= -bits {
         cap
     } else {
-        // -bits - exp > 0 does not overflow, as -bits < 0.
+        // -bits - exp > 0 does not overflow, as -bits < 0. So e > 0 and the `/` below does not
+        // panic (`terms_div_pos` in `rocq/theories/DyAtanEnclSome.v`).
         let e = (-bits - z.hi.exp) as u64;
         // ceil((64 N + 4) / e), in the form that `rocq/theories/Model.v` transcribes.
         cap.min((64 * N as u64 + 3 + e) / e)
@@ -671,7 +686,9 @@ fn fast_atan_poly<const FMA: bool>(uh: f64, ul: f64) -> (f64, f64) {
 #[inline(always)]
 fn fast_atan_core<const FMA: bool>(th: f64, tl: f64) -> Option<(f64, f64)> {
     // 64 th < 2^51, so adding and subtracting `SHIFTER` rounds it to an integer, within 1/2, and
-    // i is in [0, 64]. ks is the integer SHIFTER + i, so its low 32 bits are i.
+    // i is in [0, 64]. ks is the integer SHIFTER + i, so its low 32 bits are i. For th in
+    // [2^-61, 129/128], `fast_atan_index` in `rocq/theories/FastAtanIndex.v` proves that the
+    // index is in [0, 64], here and in `fast_atan1`.
     let ks = th * 64.0 + SHIFTER;
     let kf = ks - SHIFTER;
     let i = ks.to_bits() as i32 as i64;
@@ -1069,7 +1086,8 @@ fn fast_asin_poly<const FMA: bool>(t: f64) -> (f64, f64) {
         let (zh, zl) = dd_sqrt::<FMA>(u, 0.0);
         (zh, zl, ks, 0.25 * u - jd * (1.0 / 256.0))
     };
-    // ks is the integer SHIFTER + j, so its low 32 bits are j, in [0, 64].
+    // ks is the integer SHIFTER + j, so its low 32 bits are j, in [0, 64] for t in [2^-27, 1)
+    // (`fast_asin_index` in `rocq/theories/FastAsinIndex.v`).
     let j = ks.to_bits() as i32 as usize;
     let [c0h, c0l, c1, c2, c3, c4, c5, c6] = ASIN_TABLE[j].map(f64::from_bits);
     let q = c1 + tau * (c2 + tau * (c3 + tau * (c4 + tau * (c5 + tau * c6))));

@@ -17,7 +17,12 @@
 // An exponent that leaves the range of `i64` panics. The theorems of
 // `rocq/theories/DyOps.v` show that the arithmetic operations do not panic for operands in
 // their domain whose exponents are at most 2^61 in magnitude (`exp_small` in
-// `rocq/theories/DyRound.v`).
+// `rocq/theories/DyRound.v`). `rocq/theories/DyNoPanic.v` restates the operations on
+// enclosures and π with bounds on the exponents of their results, and shows that `ziv` and
+// `ziv_near` return if the evaluation returns a valid enclosure at every level, so that a
+// proof can chain them to show that a function of the kernel returns at every argument, as
+// `rocq/theories/DyAtanSome.v` and `rocq/theories/DyAsinSome.v` do for atan, atan2, asin and
+// acos.
 //
 // `rocq/theories/Model.v` transcribes each function of this file except `with_buf` and the
 // tests, so it has to be updated along with them. Nor does it transcribe the record of the
