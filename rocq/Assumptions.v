@@ -13,7 +13,8 @@
     its exponential and hyperbolic functions, [DyConst.v], [DyExpRules.v],
     [DyExp.v], [DyHyp.v], those about its logarithms, [DyLog.v] and [DyLogHyp.v],
     those about π and its inverse trigonometric functions, [DyConstPi.v],
-    [DyAtan.v] and [DyAsin.v], the one about its trigonometric functions,
+    [DyAtan.v], [DyAsin.v], [DyAtanEnclSome.v] and [DyAtanSome.v], the
+    one about its trigonometric functions,
     [DyTrig.v], those about its powers, [DyPown.v], [DyPowMaybe.v] and
     [DyPow.v], those
     about its functions rounded to nearest, from [DyDriverNear.v] to
@@ -47,8 +48,9 @@ From Fushimi Require Import Encoding AddRu SubRu TwoProduct MulRu DivRu SqrtRdRu
   MpfrConsistent Contract OfPointCore OfPoint OfPointElem OfPointPow MpfrPoint
   PointTheorems PointDec PointValid.
 From Fushimi Require Limbs KnuthStep Knuth NatOps DyRound DyConv DyIsqrt DyOps DyDriver
-  DyConst DyExpRules DyExp DyHyp DyLog DyLogHyp DyConstPi DyAtan DyAsin DyTrig DyPown DyPowMaybe
-  DyPow DyDriverNear DyExpNear DyLogNear DyAtanNear DyTrigNear DyPowNearExact DyPowNear CrPow DyPoint
+  DyConst DyExpRules DyExp DyHyp DyLog DyLogHyp DyConstPi DyAtan DyAsin DyAtanEnclSome DyAtanSome
+  DyTrig DyPown DyPowMaybe DyPow
+  DyDriverNear DyExpNear DyLogNear DyAtanNear DyTrigNear DyPowNearExact DyPowNear CrPow DyPoint
   DyPointDec.
 From Fushimi Require RootReal RootRound DyIcbrt DyCbrt DyHypotExact DyHypotOdd DyHypot CrRoot.
 From Fushimi Require FastCbrtNewton FastCbrtStep FastCbrtReduce FastCbrt FastHypotFar FastHypotSum
@@ -690,6 +692,11 @@ Print Assumptions DyAsin.asin_dir_strict.
 Print Assumptions DyAsin.acos_dir_correct.
 Print Assumptions DyAsin.acos_dir_side.
 Print Assumptions DyAsin.acos_dir_strict.
+Print Assumptions DyAtanEnclSome.terms_div_pos.
+Print Assumptions DyAtanSome.atan_dir_some.
+Print Assumptions DyAtanSome.atan_near_some.
+Print Assumptions DyAtanSome.atan2_dir_some.
+Print Assumptions DyAtanSome.atan2_near_some.
 Print Assumptions DyTrig.sin_dir_correct.
 Print Assumptions DyTrig.sin_dir_side.
 Print Assumptions DyTrig.sin_dir_strict.
