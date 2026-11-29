@@ -1272,7 +1272,10 @@ fn fast_one_dir(h: f64, up: bool) -> Option<f64> {
     if h.abs() != 1.0 {
         return None;
     }
-    let v = near_one(-1.0, up != (h < 0.0));
+    // `fast_one_dir` takes no `FMA`, and at x = -1 both forms of `near_one` made the same code in
+    // each copy that inlines it (objdump of a crate that links `cr`, built for Haswell and for
+    // x86-64).
+    let v = near_one::<false>(-1.0, up != (h < 0.0));
     Some(if h < 0.0 { -v } else { v })
 }
 
@@ -1392,7 +1395,7 @@ fn cos_dir_with<const FMA: bool, const UP: bool>(x: f64) -> f64 {
     } else if t < TINY_HYP {
         // 1 - t^2 / 2 <= cos t < 1 for t in (0, 1], and 1 - t^2 / 2 > 1 - 2^-53 for
         // t < 2^-26. cos 0 = 1.
-        near_one(-t, UP)
+        near_one::<FMA>(-t, UP)
     } else {
         #[cfg(not(fushimi_kernel_dispatch))]
         let r = cos_small(t, UP)

@@ -50,11 +50,11 @@
     ordinary argument. The functions of the dyadic kernel on the way from
     its entries to [two_prod_err], in the sections from [Fast] to
     [DyadicRoot], take a const generic [FMA] and pass it on, and the
-    signatures in the comments of those sections leave it out. A
-    definition there with an argument [fma] takes it for [FMA], unless its
-    comment says otherwise, and one without, of a function that takes
-    [FMA], transcribes it with [false] for [FMA], as the section [Driver]
-    of [DyadicExp] explains.
+    signatures in the comments of those sections leave it out. Unless its
+    comment says otherwise, a definition there with an argument [fma]
+    takes it for [FMA], and one without, of a function that takes [FMA],
+    transcribes it with [false] for [FMA], as the section [Driver] of
+    [DyadicExp] explains.
 
     NaN payloads and signs are not modelled: all NaNs are the same value, so
     [opp] keeps a NaN as it is where Rust's unary [-] flips its sign bit,
@@ -2498,11 +2498,20 @@ Definition ev_tanh (x : f64) (n : nat) : option Dyadic.encl :=
 Definition overflow (up : bool) : f64 := if up then infinity else max_f64.
 Definition underflow (up : bool) : f64 := if up then min_pos else zero.
 
-(** [fn near_one(x: f64, up: bool) -> f64] *)
+(** [fn near_one(x: f64, up: bool) -> f64], as [near_one::<false>]. *)
 Definition near_one (x : f64) (up : bool) : f64 :=
   if eq x zero then one
   else if gt x zero then (if up then one_plus_ulp else one)
   else if up then one else one_minus_ulp.
+
+(** [fn near_one(x: f64, up: bool) -> f64] with [true] for [FMA], that is
+    [near_one::<true>]. [DyExpRules.near_one_fma_eq] shows that it is
+    [near_one] at every finite [x], and every [x] at which the definitions
+    below call [near_one] for a [near_one::<FMA>] is finite, as its
+    magnitude is below a threshold, so they call [near_one] for both. *)
+Definition near_one_fma (x : f64) (up : bool) : f64 :=
+  if up then (if gt x zero then one_plus_ulp else one)
+  else if lt x zero then one_minus_ulp else one.
 
 (** [fn away(x: f64, up: bool) -> f64] and [fn toward_zero(x: f64, up:
     bool) -> f64] *)
@@ -3021,9 +3030,9 @@ Definition tanh_start (t : f64) : nat :=
     [build.rs]), with [true] in a copy compiled with the target feature
     [fma] on a CPU that has [fma], and with [false] on any other. The
     functions below pass [false]:
-    [FastExp.fast_exp_dir_fma], [FastHyp.fast_sinh_dir_fma] and the others
-    show that [true] gives the same result at every argument that reaches
-    it. *)
+    [FastExp.fast_exp_dir_fma], [FastHyp.fast_sinh_dir_fma],
+    [DyExpRules.near_one_fma_eq] and the others show that [true] gives the
+    same result at every argument that reaches it. *)
 Section Driver.
 Variable ziv : (nat -> option Dyadic.encl) -> bool -> nat -> option f64.
 

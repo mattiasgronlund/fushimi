@@ -10,8 +10,8 @@
 
     The files about the limbs of [Nat] and the dyadic kernel, from
     [Limbs.v] to [DyDriver.v], and those about the kernel's constants and
-    its exponential and hyperbolic functions, [DyConst.v], [DyExp.v],
-    [DyHyp.v], those about its logarithms, [DyLog.v] and [DyLogHyp.v],
+    its exponential and hyperbolic functions, [DyConst.v], [DyExpRules.v],
+    [DyExp.v], [DyHyp.v], those about its logarithms, [DyLog.v] and [DyLogHyp.v],
     those about π and its inverse trigonometric functions, [DyConstPi.v],
     [DyAtan.v] and [DyAsin.v], the one about its trigonometric functions,
     [DyTrig.v], those about its powers, [DyPown.v], [DyPowMaybe.v] and
@@ -47,8 +47,8 @@ From Fushimi Require Import Encoding AddRu SubRu TwoProduct MulRu DivRu SqrtRdRu
   MpfrConsistent Contract OfPointCore OfPoint OfPointElem OfPointPow MpfrPoint
   PointTheorems PointDec PointValid.
 From Fushimi Require Limbs KnuthStep Knuth NatOps DyRound DyConv DyIsqrt DyOps DyDriver
-  DyConst DyExp DyHyp DyLog DyLogHyp DyConstPi DyAtan DyAsin DyTrig DyPown DyPowMaybe DyPow
-  DyDriverNear DyExpNear DyLogNear DyAtanNear DyTrigNear DyPowNearExact DyPowNear CrPow DyPoint
+  DyConst DyExpRules DyExp DyHyp DyLog DyLogHyp DyConstPi DyAtan DyAsin DyTrig DyPown DyPowMaybe
+  DyPow DyDriverNear DyExpNear DyLogNear DyAtanNear DyTrigNear DyPowNearExact DyPowNear CrPow DyPoint
   DyPointDec.
 From Fushimi Require RootReal RootRound DyIcbrt DyCbrt DyHypotExact DyHypotOdd DyHypot CrRoot.
 From Fushimi Require FastCbrtNewton FastCbrtStep FastCbrtReduce FastCbrt FastHypotFar FastHypotSum
@@ -639,6 +639,7 @@ Print Assumptions FastAsin.fast_acos_dir_correct.
 Print Assumptions FastAsin.fast_acos_near_correct.
 Print Assumptions FastAsin.fast_acos_dir_fma.
 Print Assumptions FastAsin.fast_acos_near_fma.
+Print Assumptions DyExpRules.near_one_fma_eq.
 Print Assumptions DyExp.exp_dir_correct.
 Print Assumptions DyExp.exp_dir_side.
 Print Assumptions DyExp.exp_dir_strict.

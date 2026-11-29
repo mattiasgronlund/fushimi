@@ -593,8 +593,10 @@ fn pow_dir<const UP: bool>(x: f64, y: f64) -> f64 {
                 underflow(UP)
             }
         } else if s <= -58 {
-            // |y ln x| < 2^-54, as exp's rule near 0.
-            near_one(if above { 1.0 } else { -1.0 }, UP)
+            // |y ln x| < 2^-54, as exp's rule near 0. `pow_dir` takes no `FMA`, and both forms
+            // of `near_one` made the same jump on `above` here (objdump of a crate that links
+            // `cr`, built for Haswell and for x86-64).
+            near_one::<false>(if above { 1.0 } else { -1.0 }, UP)
         } else {
             // `exact` first where x^y may be an `f64` (`maybe_exact`), and otherwise after the
             // fast path only for a subnormal x, as for a normal x `exact` then returns no `f64`.

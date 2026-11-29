@@ -824,6 +824,38 @@ fn fast_path_agrees_with_kernel() {
     }
 }
 
+// The two forms of `near_one`, with `FMA` and without, give the same `f64`, bit for bit, in both
+// directions, at ±0, at the two least odd multiples of 2^-1074, at 2^-1022, 1, `f64::MAX` and ∞
+// of either sign, and at random tiny x of either sign. `rocq/theories/DyExpRules.v` proves it
+// for every finite x (`near_one_fma_eq`).
+#[test]
+fn near_one_copies_agree() {
+    let mut xs = vec![
+        0.0,
+        f64::from_bits(1),
+        f64::from_bits(3),
+        f64::MIN_POSITIVE,
+        1.0,
+        f64::MAX,
+        f64::INFINITY,
+    ];
+    let mut rng = Rng(194);
+    for _ in 0..1000 {
+        xs.push(log_uniform(&mut rng, -1074, -27).abs());
+    }
+    for x in xs {
+        for x in [x, -x] {
+            for up in [false, true] {
+                assert_eq!(
+                    near_one::<true>(x, up).to_bits(),
+                    near_one::<false>(x, up).to_bits(),
+                    "near_one({x:e}, {up})"
+                );
+            }
+        }
+    }
+}
+
 // `exp`, `exp2`, `exp10`, `sinh` or `tanh` at `x`, or `cosh` at t = |x| passed as `x`, toward -∞
 // and toward +∞, with `down` and `up` for the bodies of its entries `exp_dir::<false>` and
 // `exp_dir::<true>` or the others (`cosh_dir::<false>` and `cosh_dir::<true>`, given t):
@@ -868,7 +900,7 @@ fn bodies<const FMA: bool>(i: usize, x: f64) -> [f64; 3] {
             let [down, up] = tiny_first(
                 x,
                 TINY_EXP,
-                near_one,
+                near_one::<FMA>,
                 exp_dir_with::<FMA, false>,
                 exp_dir_with::<FMA, true>,
             );
@@ -879,7 +911,7 @@ fn bodies<const FMA: bool>(i: usize, x: f64) -> [f64; 3] {
             let [down, up] = tiny_first(
                 x,
                 TINY_EXP,
-                near_one,
+                near_one::<FMA>,
                 exp2_dir_with::<FMA, false>,
                 exp2_dir_with::<FMA, true>,
             );
@@ -890,7 +922,7 @@ fn bodies<const FMA: bool>(i: usize, x: f64) -> [f64; 3] {
             let [down, up] = tiny_first(
                 x,
                 TINY_EXP10,
-                near_one,
+                near_one::<FMA>,
                 exp10_dir_with::<FMA, false>,
                 exp10_dir_with::<FMA, true>,
             );
@@ -914,7 +946,7 @@ fn bodies<const FMA: bool>(i: usize, x: f64) -> [f64; 3] {
             let [down, up] = tiny_first(
                 t,
                 TINY_HYP,
-                near_one,
+                near_one::<FMA>,
                 cosh_dir_with::<FMA, false>,
                 cosh_dir_with::<FMA, true>,
             );

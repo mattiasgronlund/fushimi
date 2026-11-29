@@ -180,6 +180,21 @@ apply rnd_bracket.
 - rewrite Em, E0. exact Hr.
 Qed.
 
+(** For a finite [x], [near_one::<true>] and [near_one::<false>] give the
+    same [f64]. *)
+Theorem near_one_fma_eq :
+  forall x (up : bool), is_finite x = true ->
+  DyadicExp.near_one_fma x up = DyadicExp.near_one x up.
+Proof.
+intros x up Fx.
+assert (Fz : is_finite zero = true) by reflexivity.
+unfold DyadicExp.near_one_fma, DyadicExp.near_one, eq, gt, lt.
+rewrite Beqb_correct, !Bltb_correct by assumption.
+change (B2R zero) with 0.
+destruct (Req_bool_spec (B2R x) 0); destruct (Rlt_bool_spec 0 (B2R x));
+  destruct (Rlt_bool_spec (B2R x) 0); destruct up; try reflexivity; lra.
+Qed.
+
 (** [near_one x up] is [r] rounded in the direction [up] where [r] is 1
     if [x] is 0, between 1 and [1 + 2^-52] if [x] is positive, and between
     [1 - 2^-53] and 1 if [x] is negative. *)

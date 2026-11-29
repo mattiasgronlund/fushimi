@@ -148,8 +148,18 @@ const TINY_EXP10: f64 = f64::EPSILON / 16.0;
 // not its body. In a build with the dispatch (`level_entry!`), the body makes the test, as its
 // first one: the caller is compiled without the target features of the body's copies, and there
 // the test would cost every other argument a separate load of its mask and a second jump, and
-// `near_one(x, true)` and `away(x, true)` would branch on the sign of x.
+// `near_one(x, true)` would branch on the sign of x in its form without `FMA`, which
+// `CALLER_FMA` picks there, and load from a table of two constants in the other.
 const TINY_IN_CALLER: bool = !cfg!(fushimi_kernel_dispatch);
+
+// The `FMA` of `near_one` in the callers that test for a tiny |x| (`TINY_IN_CALLER`): without
+// the dispatch, `HAS_FMA`, as for the one copy of each body (`src/dyadic/level.rs`). With it, the
+// callers do not make that test, and it is false, the value of `HAS_FMA` there, which
+// `src/simd.rs` exports only to the tests in some of those builds, such as one for `x86-64-v2`.
+#[cfg(not(fushimi_kernel_dispatch))]
+const CALLER_FMA: bool = crate::simd::HAS_FMA;
+#[cfg(fushimi_kernel_dispatch)]
+const CALLER_FMA: bool = false;
 
 // 2^-27: the arguments of smaller magnitude have results within half an ulp of x, or of 1,
 // for the functions rounded to nearest that take it, as x^2 < 2^-54.
@@ -399,9 +409,37 @@ pub(super) fn underflow(up: bool) -> f64 {
 }
 
 // The rounding of a number that is 1 if x = 0, in (1, 1 + 2^-52) if x > 0, and in
-// (1 - 2^-53, 1) if x < 0.
-pub(super) fn near_one(x: f64, up: bool) -> f64 {
-    if x == 0.0 {
+// (1 - 2^-53, 1) if x < 0, for an x that is not NaN (no caller passes one), in one of two forms
+// by `FMA`, which return the same for such an x (`near_one_copies_agree`, and `near_one_fma_eq`
+// in `rocq/theories/DyExpRules.v` for every finite x); the bodies pass their own
+// (`level_entry!`). With `FMA`, toward +∞ it is 1 + 2^-52 if x > 0 and 1 otherwise, and
+// toward -∞ 1 - 2^-53 if x < 0 and 1 otherwise, so each direction tests x once, with x = 0 on
+// the side of 1. With a constant `up`, in the copies with the target feature `fma` and in a
+// build for Haswell, LLVM makes each a select of two constants, a blend with no jump, where the
+// three cases in turn, x = 0 first, jumped toward -∞, on the sign of x too in `exp`, `exp2` and
+// `exp10`. In the copies without `fma`, it made that select a load from a table of the two
+// constants, which took up to 2 more instructions per call than the three cases toward +∞, and
+// toward -∞ at x of one sign, as in `cos`, so without `FMA` they stay (objdump and cachegrind of
+// a crate that links `cr`, built for Haswell and for x86-64).
+// In that crate, built for Haswell, a call of `exp_rd`, `exp2_rd` or `exp10_rd` at x of random
+// sign below the threshold of the rule, one in 64 of them 0, then took 2.49 fewer instructions,
+// 2 fewer conditional branches and 0.52 fewer mispredicted ones, and built for x86-64, in the
+// copies with `fma`, 2.00 fewer instructions, 2 fewer branches and 0.52 fewer mispredicted ones.
+// Toward +∞, and in the copies without `fma`, the counts were as before (cachegrind, row 194).
+pub(super) fn near_one<const FMA: bool>(x: f64, up: bool) -> f64 {
+    if FMA {
+        if up {
+            if x > 0.0 {
+                1.0 + f64::EPSILON
+            } else {
+                1.0
+            }
+        } else if x < 0.0 {
+            1.0 - f64::EPSILON / 2.0
+        } else {
+            1.0
+        }
+    } else if x == 0.0 {
         1.0
     } else if x > 0.0 {
         if up {
@@ -981,7 +1019,7 @@ pub(crate) fn exp(x: f64, up: bool) -> f64 {
     // and ±∞ fail its test and go on to them.
     if TINY_IN_CALLER && x.abs() < TINY_EXP {
         // 1 + x <= e^x <= 1 / (1 - x) for x < 1.
-        near_one(x, up)
+        near_one::<CALLER_FMA>(x, up)
     } else if up {
         // A copy per direction, where `up` is a constant.
         exp_dir::<true>(x)
@@ -1002,7 +1040,7 @@ level_entry! {
 fn exp_dir_with<const FMA: bool, const UP: bool>(x: f64) -> f64 {
     if !TINY_IN_CALLER && x.abs() < TINY_EXP {
         // As in `exp`.
-        near_one(x, UP)
+        near_one::<FMA>(x, UP)
     } else if x < 710.0 && x > -746.0 {
         if let Some(r) = fast_exp_dir::<FMA>(x, UP) {
             r
@@ -1077,7 +1115,7 @@ pub(crate) fn exp2(x: f64, up: bool) -> f64 {
     // The rule for a tiny |x| first, as in `exp`.
     if TINY_IN_CALLER && x.abs() < TINY_EXP {
         // 2^x = e^(x ln 2), and |x ln 2| < |x|.
-        near_one(x, up)
+        near_one::<CALLER_FMA>(x, up)
     } else if up {
         // A copy per direction, where `up` is a constant.
         exp2_dir::<true>(x)
@@ -1098,7 +1136,7 @@ level_entry! {
 fn exp2_dir_with<const FMA: bool, const UP: bool>(x: f64) -> f64 {
     if !TINY_IN_CALLER && x.abs() < TINY_EXP {
         // As in `exp2`.
-        near_one(x, UP)
+        near_one::<FMA>(x, UP)
     } else if (-1075.0..1024.0).contains(&x) {
         if let Some(r) = fast_exp2_dir::<FMA>(x, UP) {
             r
@@ -1197,7 +1235,7 @@ pub(crate) fn exp10(x: f64, up: bool) -> f64 {
     // The rule for a tiny |x| first, as in `exp`.
     if TINY_IN_CALLER && x.abs() < TINY_EXP10 {
         // 10^x = e^(x ln 10), and |x ln 10| < 4 |x| < 2^-54.
-        near_one(x, up)
+        near_one::<CALLER_FMA>(x, up)
     } else if up {
         // A copy per direction, where `up` is a constant.
         exp10_dir::<true>(x)
@@ -1218,7 +1256,7 @@ level_entry! {
 fn exp10_dir_with<const FMA: bool, const UP: bool>(x: f64) -> f64 {
     if !TINY_IN_CALLER && x.abs() < TINY_EXP10 {
         // As in `exp10`.
-        near_one(x, UP)
+        near_one::<FMA>(x, UP)
     } else if x < 309.0 && x > -324.0 {
         // The fast path first, and the rule for the integers from 1 to 22 only where it fails, as
         // in `exp10_near`. It fails at each of them, as the directed test does for 2^x at an
@@ -1465,7 +1503,7 @@ fn cosh_dir_with<const FMA: bool, const UP: bool>(a: f64) -> f64 {
     let t = if TINY_IN_CALLER { a } else { a.abs() };
     if !TINY_IN_CALLER && t < TINY_HYP {
         // As in `cosh`.
-        near_one(t, UP)
+        near_one::<FMA>(t, UP)
     } else if t < 711.0 {
         if let Some(r) = fast_cosh_dir::<FMA>(t, UP) {
             r
