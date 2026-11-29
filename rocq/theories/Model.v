@@ -116,12 +116,6 @@ Definition le (x y : f64) : bool := Bleb x y.
 (** [x == y], which is false if either is NaN, and true for [0.0 == -0.0]. *)
 Definition eq (x y : f64) : bool := Beqb x y.
 
-(** [x.partial_cmp(&y)] of [f64]: [None] if either is NaN, and otherwise
-    [Some] of how [x] compares to [y], with [Lt], [Eq] and [Gt] for
-    [Less], [Equal] and [Greater], [0.0] equal to [-0.0], and -inf and +inf
-    below and above every other float. This is Flocq's [Bcompare]. *)
-Definition partial_cmp (x y : f64) : option comparison := Bcompare x y.
-
 (** [x * y] and [-x]. *)
 Definition mul (x y : f64) : f64 := Bmult mode_NE x y.
 Definition opp (x : f64) : f64 := Bopp x.
@@ -8971,11 +8965,11 @@ Definition sub (self rhs : Interval) : option Interval :=
   let* r := Generic.add_ru x y in
   Some {| rep := r |}.
 
-(** [pub fn cancel_minus(self, rhs: Self) -> Self], with [0.5] as [half],
-    [f64::INFINITY] as [infinity], and [unreachable!()] as [None]. Each
-    [return] is the value of an [if] whose [else] holds the rest of the
-    body. It comes before [mul], which shadows the [mul] on floats that
-    [0.5 * ma] is. *)
+(** [pub fn cancel_minus(self, rhs: Self) -> Self], with [0.5] as [half]
+    and [f64::INFINITY] as [infinity]. [wx > wy] is [gt wx wy], and
+    [wx < wy] is [lt wx wy]. Each [return] is the value of an [if] whose
+    [else] holds the rest of the body. It comes before [mul], which
+    shadows the [mul] on floats that [0.5 * ma] is. *)
 Definition cancel_minus (self rhs : Interval) : option Interval :=
   if is_empty self && (is_empty rhs || is_common_interval rhs) then Some EMPTY
   else if negb (is_common_interval self) || is_empty rhs
@@ -8995,18 +8989,15 @@ Definition cancel_minus (self rhs : Interval) : option Interval :=
         (x, y, Generic.hadd_rn x y)
       else (x, y, w_rn) in
     let '(wx, wy) := Generic.extract w_rn in
-    match partial_cmp wx wy with
-    | Some Gt => Some {| rep := z |}
-    | Some Lt => Some ENTIRE
-    | Some Eq =>
-        let hi := Generic.max (Generic.shuffle02 x y) (Generic.shuffle13 x y) in
-        let lo := Generic.min (Generic.shuffle02 x y) (Generic.shuffle13 x y) in
-        let t := Generic.sub_rn hi w_rn in
-        let dw := Generic.add_rn lo t in
-        let '(dwx, dwy) := Generic.extract dw in
-        if ge dwx dwy then Some {| rep := z |} else Some ENTIRE
-    | None => None
-    end.
+    if gt wx wy then Some {| rep := z |}
+    else if lt wx wy then Some ENTIRE
+    else
+      let hi := Generic.max (Generic.shuffle02 x y) (Generic.shuffle13 x y) in
+      let lo := Generic.min (Generic.shuffle02 x y) (Generic.shuffle13 x y) in
+      let t := Generic.sub_rn hi w_rn in
+      let dw := Generic.add_rn lo t in
+      let '(dwx, dwy) := Generic.extract dw in
+      if ge dwx dwy then Some {| rep := z |} else Some ENTIRE.
 
 (** [pub fn cancel_plus(self, rhs: Self) -> Self], where [-rhs] is
     [neg rhs]. *)

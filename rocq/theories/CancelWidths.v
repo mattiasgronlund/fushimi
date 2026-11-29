@@ -13,8 +13,9 @@
     equal, Fast2Sum on the larger and the smaller addend of each width
     ([max_min_lanes], [fast_two_sum]) gives the exact errors
     [dwx = (b - a) - w] and [dwy = (d - c) - w] of the same [w], so
-    [dwx >= dwy] is [d - c <= b - a]. [partial_cmp] of the rounded widths
-    is never [None], as they are finite or +inf. *)
+    [dwx >= dwy] is [d - c <= b - a]. The rounded widths are finite or
+    +inf, never NaN, so they are equal when neither [wx > wy] nor
+    [wx < wy] holds. *)
 
 From Stdlib Require Import ZArith Reals Lra Lia.
 From Flocq Require Import Core.Core IEEE754.BinarySingleNaN.
@@ -29,20 +30,17 @@ Open Scope R_scope.
     Fast2Sum errors [dwx] and [dwy]. *)
 Definition cancel_tail (x y z : Generic.F64X2) : option Interval :=
   let '(wx, wy) := Generic.extract (Generic.hadd_rn x y) in
-  match partial_cmp wx wy with
-  | Some Eq =>
-      let '(dwx, dwy) :=
-        Generic.extract
-          (Generic.add_rn
-             (Generic.min (Generic.shuffle02 x y) (Generic.shuffle13 x y))
-             (Generic.sub_rn
-                (Generic.max (Generic.shuffle02 x y) (Generic.shuffle13 x y))
-                (Generic.hadd_rn x y))) in
-      if ge dwx dwy then Some {| rep := z |} else Some Interval.ENTIRE
-  | Some Lt => Some Interval.ENTIRE
-  | Some Gt => Some {| rep := z |}
-  | None => None
-  end.
+  if gt wx wy then Some {| rep := z |}
+  else if lt wx wy then Some Interval.ENTIRE
+  else
+    let '(dwx, dwy) :=
+      Generic.extract
+        (Generic.add_rn
+           (Generic.min (Generic.shuffle02 x y) (Generic.shuffle13 x y))
+           (Generic.sub_rn
+              (Generic.max (Generic.shuffle02 x y) (Generic.shuffle13 x y))
+              (Generic.hadd_rn x y))) in
+    if ge dwx dwy then Some {| rep := z |} else Some Interval.ENTIRE.
 
 (** For nonempty common intervals, [cancel_minus] is [cancel_tail] of the
     halved lanes if both widths round to +inf, and of the lanes otherwise. *)
@@ -78,16 +76,20 @@ intros [s|s| |s m e H] F; try discriminate F; rewrite infinity_eq;
   reflexivity.
 Qed.
 
-Lemma partial_cmp_inf_l :
-  forall u : f64, is_finite u = true ->
-  partial_cmp (B754_infinity false) u = Some Gt.
+Lemma gt_inf_l :
+  forall u : f64, is_finite u = true -> gt (B754_infinity false) u = true.
 Proof.
 intros [s|s| |s m e H] F; try discriminate F; reflexivity.
 Qed.
 
-Lemma partial_cmp_inf_r :
-  forall u : f64, is_finite u = true ->
-  partial_cmp u (B754_infinity false) = Some Lt.
+Lemma gt_inf_r :
+  forall u : f64, is_finite u = true -> gt u (B754_infinity false) = false.
+Proof.
+intros [s|s| |s m e H] F; try discriminate F; reflexivity.
+Qed.
+
+Lemma lt_inf_r :
+  forall u : f64, is_finite u = true -> lt u (B754_infinity false) = true.
 Proof.
 intros [s|s| |s m e H] F; try discriminate F; reflexivity.
 Qed.
@@ -139,16 +141,22 @@ destruct (width_lane x0 x1 Fx0 Fx1 Hx) as [[Fwx Wx] | [Ix _]];
   destruct (width_lane y0 y1 Fy0 Fy1 Hy) as [[Fwy Wy] | [Iy _]].
 - (* Both rounded widths are finite. Rounding is monotone, so unequal
      rounded widths are in the order of the exact ones. *)
-  rewrite partial_cmp_finite by assumption.
-  destruct (Rcompare_spec (B2R (add x0 x1)) (B2R (add y0 y1)))
-    as [Hlt|Heq|Hgt].
+  unfold gt, lt. rewrite !Bltb_correct by assumption.
+  destruct (Rlt_bool_spec (B2R (add y0 y1)) (B2R (add x0 x1)))
+    as [Hgt|Hge];
+    [|destruct (Rlt_bool_spec (B2R (add x0 x1)) (B2R (add y0 y1)))
+        as [Hlt|Hle]].
+  + destruct (Rle_dec _ _) as [H|H]; [reflexivity|exfalso].
+    assert (R : RN (B2R x0 + B2R x1) <= RN (B2R y0 + B2R y1))
+      by (apply round_le; [typeclasses eauto .. | lra]).
+    lra.
   + destruct (Rle_dec _ _) as [H|H]; [exfalso|reflexivity].
     assert (R : RN (B2R y0 + B2R y1) <= RN (B2R x0 + B2R x1))
       by (apply round_le; [typeclasses eauto .. | lra]).
     lra.
-  + (* Equal rounded widths [w]: Fast2Sum on the larger and the smaller
-       lane of each width gives its exact error [width - w], and the
-       errors compare as the widths. *)
+  + (* Equal rounded widths [w] (neither is below the other): Fast2Sum on
+       the larger and the smaller lane of each width gives its exact error
+       [width - w], and the errors compare as the widths. *)
     destruct (max_min_lanes x0 x1 Fx0 Fx1 Hx) as (Fhx & Flx & Ax & Sx).
     destruct (max_min_lanes y0 y1 Fy0 Fy1 Hy) as (Fhy & Fly & Ay & Sy).
     assert (Wx' : B2R (add x0 x1) =
@@ -166,13 +174,9 @@ destruct (width_lane x0 x1 Fx0 Fx1 Hx) as [[Fwx Wx] | [Ix _]];
                 (B2R (Generic.max1 x0 x1) + B2R (Generic.min1 x0 x1) -
                  B2R (add x0 x1))) as [H|H];
       destruct (Rle_dec _ _) as [H'|H']; try reflexivity; exfalso; lra.
-  + destruct (Rle_dec _ _) as [H|H]; [reflexivity|exfalso].
-    assert (R : RN (B2R x0 + B2R x1) <= RN (B2R y0 + B2R y1))
-      by (apply round_le; [typeclasses eauto .. | lra]).
-    lra.
 - (* Only the width of [y] overflows: it rounds to at least [2^1024], and
      the finite rounded width of [x] is below that, so [x] is narrower. *)
-  rewrite Iy, partial_cmp_inf_r by exact Fwx.
+  rewrite Iy, gt_inf_r, lt_inf_r by exact Fwx.
   destruct (Rle_dec _ _) as [H|H]; [exfalso|reflexivity].
   assert (R : RN (B2R y0 + B2R y1) <= RN (B2R x0 + B2R x1))
     by (apply round_le; [typeclasses eauto .. | lra]).
@@ -181,7 +185,7 @@ destruct (width_lane x0 x1 Fx0 Fx1 Hx) as [[Fwx Wx] | [Ix _]];
   pose proof (abs_B2R_lt_emax _ _ (add x0 x1)) as A.
   apply Rabs_lt_inv in A. lra.
 - (* Only the width of [x] overflows, so [y] is narrower. *)
-  rewrite Ix, partial_cmp_inf_l by exact Fwy.
+  rewrite Ix, gt_inf_l by exact Fwy.
   destruct (Rle_dec _ _) as [H|H]; [reflexivity|exfalso].
   assert (R : RN (B2R x0 + B2R x1) <= RN (B2R y0 + B2R y1))
     by (apply round_le; [typeclasses eauto .. | lra]).

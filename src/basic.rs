@@ -1,5 +1,4 @@
 use crate::{classify::*, interval::*, simd::*};
-use std::{cmp::Ordering, unreachable};
 
 // NOTE: `neg`, `add`, `sub`, `mul` and `div` are implemented in arith.rs
 
@@ -325,7 +324,6 @@ impl Interval {
         // Proved correct in `rocq/theories/Cancel.v` for the portable backend.
         // `rocq/theories/Model.v` transcribes this function, so it has to be updated
         // along with it.
-        use Ordering::*;
         // cancel_minus([a, b], [c, d]) =
         //
         //            | Empty  | Common | Unbounded
@@ -363,43 +361,43 @@ impl Interval {
             (x, y, w_rn)
         };
         let [wx, wy] = extract(w_rn);
-        // `wx` and `wy` are not NaN as `x` and `y` are common intervals.
-        match wx.partial_cmp(&wy) {
-            Some(Greater) => {
-                // width(x) > width(y) without rounding.
-                // `z.inf()` cannot be +∞ due to rounding downward.
+        // `wx` and `wy` are not NaN as `x` and `y` are common intervals, so the last arm is
+        // taken exactly when `wx == wy`. Comparing with `>` and `<` leaves no arm for an
+        // unordered comparison, for which `partial_cmp` needed `unreachable!()`, a path to a
+        // panic that the compiler kept.
+        if wx > wy {
+            // width(x) > width(y) without rounding.
+            // `z.inf()` cannot be +∞ due to rounding downward.
+            Self { rep: z }
+        } else if wx < wy {
+            Self::ENTIRE
+        } else {
+            // wx = wy < +∞.
+            // Use the Fast2Sum algorithm (T. J. Dekker, A floating-point technique for
+            // extending the available precision, Numer. Math. 18, 1971) to compute the
+            // remainders dx and dy, where
+            //   -a + b = wx + dx, -c + d = wy + dy, or
+            //   [-a; -c] .+ [b; d] = w_rn .+ dw.
+            // It needs an addend whose magnitude is at least that of the other:
+            // -a + b ≥ 0, so the larger of -a and b is at least |the smaller|, and the
+            // same holds for -c and d. No step overflows, unlike in 2Sum, which
+            // overflows for x = y = [f64::MIN, -3 × 2^970].
+            //
+            // (w_rn, dw) = elementwise_fast_two_sum(hi, lo)
+            //   hi := max([-a; -c], [b; d]), lo := min([-a; -c], [b; d])
+            //   w_rn = hi .+ lo
+            //   t := hi .- w_rn
+            //   dw := lo .+ t
+            let hi = max(shuffle02(x, y), shuffle13(x, y));
+            let lo = min(shuffle02(x, y), shuffle13(x, y));
+            let t = sub_rn(hi, w_rn);
+            let dw = add_rn(lo, t);
+            let [dwx, dwy] = extract(dw);
+            if dwx >= dwy {
                 Self { rep: z }
+            } else {
+                Self::ENTIRE
             }
-            Some(Less) => Self::ENTIRE,
-            Some(Equal) => {
-                // wx = wy < +∞.
-                // Use the Fast2Sum algorithm (T. J. Dekker, A floating-point technique for
-                // extending the available precision, Numer. Math. 18, 1971) to compute the
-                // remainders dx and dy, where
-                //   -a + b = wx + dx, -c + d = wy + dy, or
-                //   [-a; -c] .+ [b; d] = w_rn .+ dw.
-                // It needs an addend whose magnitude is at least that of the other:
-                // -a + b ≥ 0, so the larger of -a and b is at least |the smaller|, and the
-                // same holds for -c and d. No step overflows, unlike in 2Sum, which
-                // overflows for x = y = [f64::MIN, -3 × 2^970].
-                //
-                // (w_rn, dw) = elementwise_fast_two_sum(hi, lo)
-                //   hi := max([-a; -c], [b; d]), lo := min([-a; -c], [b; d])
-                //   w_rn = hi .+ lo
-                //   t := hi .- w_rn
-                //   dw := lo .+ t
-                let hi = max(shuffle02(x, y), shuffle13(x, y));
-                let lo = min(shuffle02(x, y), shuffle13(x, y));
-                let t = sub_rn(hi, w_rn);
-                let dw = add_rn(lo, t);
-                let [dwx, dwy] = extract(dw);
-                if dwx >= dwy {
-                    Self { rep: z }
-                } else {
-                    Self::ENTIRE
-                }
-            }
-            None => unreachable!(),
         }
     }
 

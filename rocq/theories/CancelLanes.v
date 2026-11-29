@@ -14,9 +14,7 @@
       ([fast_two_sum]). Flocq proves it without a largest exponent
       ([Pff2Flocq.Fast2Sum_correct]); binary64 has one, and what is left to
       prove is that no step overflows: [|hi - s| <= |hi|], and the error is
-      at most [2^971].
-    - [partial_cmp] of finite floats compares their values
-      ([partial_cmp_finite]). *)
+      at most [2^971]. *)
 
 From Stdlib Require Import ZArith Reals Lra Lia.
 From Flocq Require Import Core.Core IEEE754.BinarySingleNaN.
@@ -290,12 +288,4 @@ rewrite Rlt_bool_true by exact Hlt.
 intros (HR & HF & _).
 change (Bplus mode_NE lo (sub hi s)) with (add lo (sub hi s)) in HR, HF.
 split; [exact HF|]. rewrite HR. exact Hb.
-Qed.
-
-(** [partial_cmp] of finite floats is the order of their values. *)
-Lemma partial_cmp_finite :
-  forall u v : f64, is_finite u = true -> is_finite v = true ->
-  partial_cmp u v = Some (Rcompare (B2R u) (B2R v)).
-Proof.
-intros u v Fu Fv. unfold partial_cmp. apply Bcompare_correct; assumption.
 Qed.
