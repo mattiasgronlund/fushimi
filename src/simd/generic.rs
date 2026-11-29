@@ -1203,7 +1203,7 @@ pub(super) fn div1_ru_slow(x: f64, y: f64) -> f64 {
     // ny is in [2^52, 2^53), so the `else` is never taken (`rocq/theories/DivRuSlow.v`); it
     // returns what the special case above returns. A division by a `NonZeroU128` cannot
     // panic, so the compiler keeps no call to a panic for a zero divisor, as it did for a
-    // division by a `u128`.
+    // division by a `u128` (`tools/no-panic-check`).
     let Some(d) = NonZeroU128::new(ny as u128) else {
         return x / y;
     };

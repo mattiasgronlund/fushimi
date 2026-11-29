@@ -1,0 +1,33 @@
+# Checks, with the `no-panic` crate, that the compiled code of the operations of fushimi that
+# README.md lists has no path to a panic that unwinds. It is a separate package, so that
+# fushimi gets no dependency, `cfg` or attribute for it.
+[package]
+name = "fushimi-no-panic-check"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Not a member of a workspace.
+[workspace]
+
+[features]
+avx512 = ["fushimi/avx512"]
+force-generic = ["fushimi/force-generic"]
+
+[dependencies]
+fushimi = { path = "../..", default-features = false }
+no-panic = "0.1.37"
+
+# The configuration that is checked. `#[no_panic]` sees a path to a panic only where panics
+# unwind, and it passes a wrapper only where the optimizer sees enough of each callee to
+# inline it or to show that it does not unwind. With Cargo's default release profile, which
+# has no LTO across crates, every wrapper of an earlier probe failed; thin LTO, and fat LTO
+# with more than one codegen unit, were not tried (README.md, "How it works"). The other
+# settings are those of Cargo's release profile, written out so that a reader sees them.
+[profile.release]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+lto = "fat"
+codegen-units = 1
+panic = "unwind"

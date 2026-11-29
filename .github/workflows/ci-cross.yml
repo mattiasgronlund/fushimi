@@ -126,3 +126,44 @@ jobs:
 
       - name: Test (aarch64-unknown-linux-gnu)
         run: cargo test --release --lib --target aarch64-unknown-linux-gnu --features gmp-mpfr-sys/force-cross
+
+  # The link of `tools/no-panic-check` (see its README.md) for the `aarch64`
+  # backend and for a 32-bit target, as the `no-panic` job of ci-x86-64 does for
+  # the backends of x86-64. It runs nothing. The Rust is the one that
+  # `tools/no-panic-check/rust-toolchain.toml` names. Each target has a job of
+  # its own, as on Ubuntu 24.04 apt refuses to install `gcc-multilib` together
+  # with the two packages of aarch64.
+  no-panic-cross:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-unknown-linux-gnu
+            packages: gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          - target: i686-unknown-linux-gnu
+            packages: gcc-multilib
+
+    # rustup reads `rust-toolchain.toml` from the working directory.
+    defaults:
+      run:
+        working-directory: tools/no-panic-check
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The linker and C library of the target.
+      - name: Install ${{ matrix.packages }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ${{ matrix.packages }}
+
+      - name: Install the pinned Rust
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+          rustc --version
+
+      - name: Build (${{ matrix.target }})
+        run: cargo build --release --locked --target ${{ matrix.target }}

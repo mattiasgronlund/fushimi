@@ -426,6 +426,75 @@ jobs:
         env:
           RUSTFLAGS: -Ctarget-cpu=haswell -Dwarnings
 
+  # This job links `tools/no-panic-check` (see its README.md), whose link fails
+  # if an operation it wraps keeps a path to a panic that unwinds, once for each
+  # backend of x86-64. It runs nothing, so the runner needs no AVX-512F for the
+  # build with `+avx512f`. The Rust is the one that
+  # `tools/no-panic-check/rust-toolchain.toml` names. Each build gets `--target
+  # x86_64-unknown-linux-gnu`, which keeps its `RUSTFLAGS` away from build
+  # scripts and the proc macro of `no-panic`. There is no `Swatinem/rust-cache`:
+  # a clean build of the crate took about 8 s on a desktop machine, also with
+  # `-j2`.
+  no-panic:
+    runs-on: ubuntu-latest
+
+    # rustup reads `rust-toolchain.toml` from the working directory.
+    defaults:
+      run:
+        working-directory: tools/no-panic-check
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # With no argument, `rustup toolchain install` installs the toolchain that
+      # `rust-toolchain.toml` names, with its components.
+      - name: Install the pinned Rust
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      # The `fma` backend, and the tokens `V2`, `V3` and `V4`.
+      - name: Build (target Haswell)
+        run: cargo build --release --locked --target x86_64-unknown-linux-gnu --features avx512
+        env:
+          RUSTFLAGS: -Ctarget-cpu=haswell -Dwarnings
+
+      # The `sse42` backend.
+      - name: Build (target x86-64-v2)
+        run: cargo build --release --locked --target x86_64-unknown-linux-gnu --features avx512
+        env:
+          RUSTFLAGS: -Ctarget-cpu=x86-64-v2 -Dwarnings
+
+      # The portable backend, without FMA.
+      - name: Build (target x86-64)
+        run: cargo build --release --locked --target x86_64-unknown-linux-gnu --features avx512
+        env:
+          RUSTFLAGS: -Ctarget-cpu=x86-64 -Dwarnings
+
+      # The portable backend, with FMA.
+      - name: Build (--features force-generic)
+        run: cargo build --release --locked --target x86_64-unknown-linux-gnu --features avx512,force-generic
+        env:
+          RUSTFLAGS: -Ctarget-cpu=haswell -Dwarnings
+
+      # The `avx512f` backend, which `src/simd/x86_64.rs` selects exactly when
+      # rustc reports this target feature.
+      - name: Build (target AVX-512F)
+        shell: bash
+        run: |
+          rustc --print cfg $RUSTFLAGS --target x86_64-unknown-linux-gnu | grep -x 'target_feature="avx512f"'
+          cargo build --release --locked --target x86_64-unknown-linux-gnu --features avx512
+        env:
+          RUSTFLAGS: -Ctarget-cpu=haswell -Dwarnings -Ctarget-feature=+avx512f
+
+      - name: Check format
+        run: cargo fmt -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked --target x86_64-unknown-linux-gnu --features avx512
+        env:
+          RUSTFLAGS: -Ctarget-cpu=haswell -Dwarnings
+
   # Windows, with the MSVC toolchain. Cargo.toml gives the dev-dependencies on
   # `rug` and `gmp-mpfr-sys` only for 64-bit Linux and macOS, and the tests that
   # compare with MPFR are compiled under the same `cfg`, so this job builds no

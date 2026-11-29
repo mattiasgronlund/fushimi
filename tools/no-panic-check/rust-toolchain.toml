@@ -1,0 +1,7 @@
+# The one Rust with which CI runs the check (see README.md, "Bumping the toolchain"). A new
+# release can inline differently and turn the check red with no change to fushimi, so the
+# version is bumped by hand, in a commit of its own.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

@@ -10,6 +10,16 @@ CI runs with RUSTFLAGS="-Ctarget-cpu=haswell -Dwarnings", so warnings are errors
 - cargo check --no-default-features --all-targets
 - cargo rustc --lib --all-features --profile check -- --cfg docsrs   (the docs.rs configuration must compile)
 - rocq/check-sites.sh   (as in ci-rocq.yml; if it fails, update what its message names)
+- In tools/no-panic-check, whose rust-toolchain.toml pins the Rust: cargo build --release --locked
+  --target x86_64-unknown-linux-gnu --features avx512 with -Ctarget-cpu=haswell, x86-64-v2 and
+  x86-64, then at haswell with --features avx512,force-generic and with -Ctarget-feature=+avx512f;
+  cargo build --release --locked --target aarch64-unknown-linux-gnu (linker aarch64-linux-gnu-gcc)
+  and --target i686-unknown-linux-gnu (gcc-multilib), in a container if the host has no such
+  linker; cargo fmt -- --check; and cargo clippy --all-targets --locked --target
+  x86_64-unknown-linux-gnu --features avx512 at haswell   (the no-panic check, as CI's `no-panic`
+  and `no-panic-cross` jobs; see tools/no-panic-check/README.md). Its Cargo.lock records fushimi's
+  version and dependencies: a commit that changes them also runs cargo update -p fushimi there,
+  as --locked fails where the lock no longer fits
 - cargo +1.85.0 check --all-targets   (the MSRV, as CI's `msrv` job; first copy any Cargo.lock
   aside and run cargo +stable --config 'resolver.incompatible-rust-versions="fallback"' generate-lockfile)
 - cargo +1.89.0 check --all-targets --features avx512 --target x86_64-unknown-linux-gnu, and the

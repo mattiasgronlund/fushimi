@@ -364,7 +364,7 @@ impl Interval {
         // `wx` and `wy` are not NaN as `x` and `y` are common intervals, so the last arm is
         // taken exactly when `wx == wy`. Comparing with `>` and `<` leaves no arm for an
         // unordered comparison, for which `partial_cmp` needed `unreachable!()`, a path to a
-        // panic that the compiler kept.
+        // panic that the compiler kept (`tools/no-panic-check`).
         if wx > wy {
             // width(x) > width(y) without rounding.
             // `z.inf()` cannot be +∞ due to rounding downward.
