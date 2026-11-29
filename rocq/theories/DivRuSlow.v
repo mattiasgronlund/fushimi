@@ -166,11 +166,11 @@ rewrite (checked_i_ok 32 (127 - lx)) by lia. cbv beta iota.
 rewrite (checked_i_ok 32 (127 - lx - 1)) by lia. cbv beta iota.
 replace (127 - lx - 1)%Z with (126 - lx)%Z by ring.
 rewrite (checked_i_ok 32 (ex - (126 - lx))) by lia. cbv beta iota.
-(* [ny <> 0], so the division and the remainder do not panic. *)
+(* [ny <> 0], so [NonZeroU128::new] returns a divisor, by which the
+   division and the remainder are taken. *)
 set (ny := (my * 2^(52 - ly))%Z) in *.
 set (nx := (mx * 2^(126 - lx))%Z) in *.
-unfold div_u, rem_u.
-destruct (Z.eqb_spec ny 0) as [|_]; [lia|]. cbv beta iota.
+destruct (Z.eqb_spec ny 0) as [|_]; [lia|]. cbv beta iota zeta.
 rewrite (checked_i_ok 32 (ex - (126 - lx) - (ey - (52 - ly)))) by lia.
 cbv beta iota.
 (* [2^73 <= q < 2^75], as [nx] is in [[2^126, 2^127)] and [ny] in

@@ -563,9 +563,12 @@ Definition div1_ru_slow (x y : f64) : option f64 :=
     let* t := checked_i 32 (leading_zeros 64 mx + 64) in
     let* t := checked_i 32 (t - 1) in
     let* ex := checked_i 32 (ex - t) in
-    (* [ny as u128] keeps the value. *)
-    let* q := div_u nx ny in
-    let* rem := rem_u nx ny in
+    (* [NonZeroU128::new(ny as u128)] is [None] exactly if [ny = 0] ([ny as
+       u128] keeps the value), and its [else] returns [x / y]. [nx / d] and
+       [nx % d] divide by a [NonZeroU128], which cannot panic. *)
+    if ny =? 0 then Some (div x y) else
+    let q := nx / ny in
+    let rem := nx mod ny in
     let* e := checked_i 32 (ex - ey) in
     (* [sx != sy] and [rem != 0] *)
     round_up_exact (negb (Bool.eqb sx sy)) q e (negb (rem =? 0)).

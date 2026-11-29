@@ -34,7 +34,7 @@
 // - [BM11] S. Boldo and J.-M. Muller, Exact and approximated error of the FMA,
 //   IEEE TC 60(2), 2011.
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, num::NonZeroU128};
 
 // `Interval::max` and `Interval::min` branch on this constant. Some backends, such as
 // `x86_64.rs`, set it to `false`, so `rocq/theories/Model.v` takes it as an argument, and
@@ -1200,8 +1200,15 @@ pub(super) fn div1_ru_slow(x: f64, y: f64) -> f64 {
     let ey = ey - (my.leading_zeros() as i32 - 11);
     let nx = (mx as u128) << (mx.leading_zeros() + 64 - 1);
     let ex = ex - (mx.leading_zeros() as i32 + 64 - 1);
-    let q = nx / ny as u128;
-    let rem = nx % ny as u128;
+    // ny is in [2^52, 2^53), so the `else` is never taken (`rocq/theories/DivRuSlow.v`); it
+    // returns what the special case above returns. A division by a `NonZeroU128` cannot
+    // panic, so the compiler keeps no call to a panic for a zero divisor, as it did for a
+    // division by a `u128`.
+    let Some(d) = NonZeroU128::new(ny as u128) else {
+        return x / y;
+    };
+    let q = nx / d;
+    let rem = nx % d;
     // x / y lies strictly between q and q + 1 (in units of 2^(ex - ey)) iff rem ≠ 0.
     round_up_exact(sx != sy, q, ex - ey, rem != 0)
 }
