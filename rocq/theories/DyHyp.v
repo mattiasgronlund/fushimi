@@ -1,10 +1,14 @@
 (** * sinh, cosh and tanh in the dyadic kernel
 
-    [sinh_dir], [cosh_dir] and [tanh_dir] of [DyadicExp] in [Model.v]
-    apply the rules of [DyHypRules.v], [DySinhTiny.v] and [DyTanhTiny.v]
-    where one applies, and otherwise the driver [ziv] to the enclosures of
-    [ev_sinh_correct] and the others, as [DyExp.v] does for [exp]:
-    [cosh t] and, for [t > 1], [sinh t] from [e^t] and its reciprocal,
+    [sinh_dir], [cosh_dir] and [tanh_dir] of [DyadicExp] in [Model.v], as
+    [DyExp.v] says of [exp], apply their rule for a tiny |x| first
+    ([DySinhTiny.v], [DyHypRules.v] and [DyTanhTiny.v]). Then, at
+    [|x| < 711] ([|x| < 19] for [tanh]), they try the fast path
+    ([fast_sinh_dir] and the others, which [FastHyp.v] proves), and where
+    it returns [None], the driver [ziv] to the enclosures of
+    [ev_sinh_correct] and the others; at a finite [x] with |x| at or above
+    that bound, they apply the rules of [DyHypRules.v]. The enclosures
+    take [cosh t] and, for [t > 1], [sinh t] from [e^t] and its reciprocal,
     [sinh t] for [t <= 1] as [u (2 - u) / (2 (1 - u))] and [tanh t] as
     [u / (2 - u)] for [u = 1 - e^-t] or [u = 1 - e^-2t], and the odd
     functions from [t = |x|]. [sinh_dir_post] and the others prove, for

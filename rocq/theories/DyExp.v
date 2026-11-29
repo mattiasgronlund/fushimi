@@ -1,22 +1,28 @@
 (** * e^x, 2^x and 10^x in the dyadic kernel
 
     [exp_dir], [exp2_dir] and [exp10_dir] of [DyadicExp] in [Model.v]
-    apply the rules of [DyExpRules.v], and [exp2_int_rule] for [exp2] at
-    the integers from -1022 to 1023, where one applies, and otherwise
-    the driver [ziv] to the enclosures of [ev_exp_correct] and the others.
-    [exp_dir_post] and the others prove, for any driver [z] in place of
-    [ziv] ([exp_dir_with z] and the others) and any property [post] that
-    holds of every correct rounding ([rounds_post]) and that [z] gives
-    ([driver_post] of [DyDriver.v]), that the result has [post] for [exp],
-    [Rexp2] and [Rexp10] of a finite [x] and the direction [up]. So with
-    [ziv_strict] the kernel rounds correctly where it returns
-    ([exp_dir_correct] and the others, by [ziv_strict_correct]), the Rust
-    returns the same value there ([exp_dir_strict] and the others), and
-    wherever the Rust returns, its result is on the side of [up]
-    ([exp_dir_side] and the others, by [ziv_side]). The reductions write
-    [e^x = 2^k e^-y] for [y = k ln 2 - x], with the enclosures of ln 2 and
-    ln 10 of [DyConst.v] and of [e^-y] of [DyExpCore.v]. That a rounding
-    test passes by the cap is not proved. *)
+    apply the rule of [DyExpRules.v] for a tiny |x| first. Then, at
+    [-746 < x < 710] for [exp], [-1075 <= x < 1024] for [exp2] and
+    [-324 < x < 309] for [exp10], they try the fast path ([fast_exp_dir]
+    and the others, which [FastExp.v] proves), and where it returns
+    [None], the rule for the integers, [exp2_int_rule] for [exp2] from
+    -1022 to 1023 and the one of [DyExpRules.v] for [exp10] from 1 to 22,
+    where one applies, and otherwise the driver [ziv] to the enclosures of
+    [ev_exp_correct] and the others; at a finite [x] outside those
+    ranges, they apply the rules of [DyExpRules.v] for overflow and
+    underflow. [exp_dir_post] and the others prove, for any driver [z] in
+    place of [ziv] ([exp_dir_with z] and the others) and any property
+    [post] that holds of every correct rounding ([rounds_post]) and that
+    [z] gives ([driver_post] of [DyDriver.v]), that the result has [post]
+    for [exp], [Rexp2] and [Rexp10] of a finite [x] and the direction
+    [up]. So with [ziv_strict] the kernel rounds correctly where it
+    returns ([exp_dir_correct] and the others, by [ziv_strict_correct]),
+    the Rust returns the same value there ([exp_dir_strict] and the
+    others), and wherever the Rust returns, its result is on the side of
+    [up] ([exp_dir_side] and the others, by [ziv_side]). The reductions
+    write [e^x = 2^k e^-y] for [y = k ln 2 - x], with the enclosures of
+    ln 2 and ln 10 of [DyConst.v] and of [e^-y] of [DyExpCore.v]. That a
+    rounding test passes by the cap is not proved. *)
 
 From Stdlib Require Import ZArith Reals Lra Lia List.
 From Flocq Require Import Core.Core IEEE754.BinarySingleNaN.
