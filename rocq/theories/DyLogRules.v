@@ -224,3 +224,12 @@ assert (Lz : lt x Model.zero = false).
   change (B2R Model.zero) with 0 in H. lra. }
 rewrite Ez, Lz. reflexivity.
 Qed.
+
+(** [x == 1.0], the test of [ln], [log2] and [acosh] before [ziv], holds
+    at a finite [x] only where [x] is 1. *)
+Lemma eq_one_R : forall x, is_finite x = true -> eq x DyadicExp.one = true -> B2R x = 1.
+Proof.
+intros x Fx E. unfold eq in E. rewrite Beqb_correct in E by (first [exact Fx | reflexivity]).
+destruct (Req_bool_spec (B2R x) (B2R DyadicExp.one)) as [Ex | Ex]; [| discriminate E].
+rewrite Ex. exact (proj2 one_B2R).
+Qed.

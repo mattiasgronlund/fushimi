@@ -3888,6 +3888,19 @@ Definition ltbl (i : Z) : f64 * f64 * f64 :=
     as [DyadicPow.of_i64] below. *)
 Definition of_i64 (k : Z) : f64 := binary_normalize 53 1024 _ _ mode_NE k 0 false.
 
+(** [fn log2_pow2(x: f64) -> Option<f64>], where the [&] and [>>] of the
+    [u64] [b] are those of the integer [b], which is in [[0, 2^64)],
+    [(b >> 52) as i64] is [Z.shiftr b 52], below [2^12], [k as f64] is
+    [of_i64 k], and [f.is_power_of_two()] is [Z.land f (f - 1) =? 0], as
+    [f] is not 0 there. [DyLog.log2_pow2_spec] proves that, at a finite
+    [x > 0], where it returns [Some v], [v] is [log2 x]. *)
+Definition log2_pow2 (x : f64) : option f64 :=
+  let b := to_bits x in
+  let f := Z.land b (Z.shiftl 1 52 - 1) in
+  if f =? 0 then Some (of_i64 (Z.shiftr b 52 - 1023))
+  else if (b =? f) && (Z.land f (f - 1) =? 0) then Some (of_i64 (trailing_zeros 64 f - 1074))
+  else None.
+
 (** [fn ln_split(x: f64) -> (i64, f64, usize)], where the shifts, masks
     and [|] of the [u64] [b] are those of the integer [b], which is in
     [[0, 2^64)], [(j >= 212) as u64] is [c], and the subtractions do not
@@ -4238,7 +4251,12 @@ Definition fast_atanh_near (fma : bool) (x : f64) : option f64 :=
 
     [ln], [log2], [log10], [asinh], [acosh] and [atanh] try the fast path
     after their rules and before [ziv], and their forms rounded to nearest
-    before [ziv_near].
+    before [ziv_near]. Where it returns [None], [ln] and [acosh] in both
+    directions and to nearest, and [log2] rounded to nearest, return 0 at
+    1 before [ziv] or [ziv_near], and [log2] in the directions returns [k]
+    at [2^k] ([log2_pow2]): each of them calls a helper there, such as
+    [ln_dir_slow], whose guard [if x == 1.0] is the [if] of
+    [eq x DyadicExp.one].
     The fast path takes [FMA] as an argument, which the entries of the
     file pick as in [DyadicExp] (the section [Driver]), and the functions
     below pass [false]: [FastLog.fast_ln_dir_fma]
@@ -4247,23 +4265,46 @@ Definition fast_atanh_near (fma : bool) (x : f64) : option f64 :=
 Section Driver.
 Variable ziv : (nat -> option Dyadic.encl) -> bool -> nat -> option f64.
 
+(** [fn ln_dir_slow<const UP: bool>(f: &Ln) -> f64], with [up] for [UP]
+    and [x] for the [f.0] of [f = &Ln(x)]: 0 at 1, and otherwise [ziv].
+    [DyLog.v] and [DyLogExact.ln_dir_exact_with] prove it with
+    [ln_dir_with]. *)
+Definition ln_dir_slow (x : f64) (up : bool) : option f64 :=
+  if eq x DyadicExp.one then Some zero else ziv (ev_ln x) up 1.
+
 (** [pub(crate) fn ln(x: f64, up: bool) -> f64], which calls
     [ln_dir::<true>(x)] if [up] and [ln_dir::<false>(x)] otherwise: this
     is the body of [fn ln_dir<const UP: bool>(x: f64) -> f64] with [up]
-    for [UP]. *)
+    for [UP]. The body calls [ln_dir_slow::<UP>(&Ln(x))] where the fast
+    path returns [None]. *)
 Definition ln_dir_with (x : f64) (up : bool) : option f64 :=
   match log_rules x with
   | Some r => Some r
-  | None => match fast_ln_dir false x up with Some r => Some r | None => ziv (ev_ln x) up 1 end
+  | None =>
+      match fast_ln_dir false x up with
+      | Some r => Some r
+      | None => ln_dir_slow x up
+      end
   end.
 
+(** [fn log2_dir_slow<const UP: bool>(f: &Log2) -> f64], with [up] for
+    [UP] and [x] for the [f.0] of [f = &Log2(x)]: [k] at [2^k]
+    ([log2_pow2]), and otherwise [ziv]. [DyLog.v] and
+    [DyLogExact.log2_dir_exact_with] prove it with [log2_dir_with]. *)
+Definition log2_dir_slow (x : f64) (up : bool) : option f64 :=
+  match log2_pow2 x with Some k => Some k | None => ziv (ev_log2 x) up 1 end.
+
 (** [pub(crate) fn log2(x: f64, up: bool) -> f64], with [log2_dir] as
-    [ln_dir] in [ln]. *)
+    [ln_dir] in [ln]. The body calls [log2_dir_slow::<UP>(&Log2(x))]
+    where the fast path returns [None]. *)
 Definition log2_dir_with (x : f64) (up : bool) : option f64 :=
   match log_rules x with
   | Some r => Some r
   | None =>
-      match fast_log2_dir false x up with Some r => Some r | None => ziv (ev_log2 x) up 1 end
+      match fast_log2_dir false x up with
+      | Some r => Some r
+      | None => log2_dir_slow x up
+      end
   end.
 
 (** [pub(crate) fn log10(x: f64, up: bool) -> f64], with [log10_dir] as
@@ -4291,11 +4332,22 @@ Definition asinh_dir_with (x : f64) (up : bool) : option f64 :=
   else if lt (fabs x) DyadicExp.tiny_hyp then Some (DyadicExp.toward_zero x up)
   else match fast_asinh_dir false x up with Some r => Some r | None => ziv (ev_asinh x) up 2 end.
 
-(** [pub(crate) fn acosh(x: f64, up: bool) -> f64] *)
+(** [fn acosh_slow(f: &Acosh, up: bool) -> f64], with [x] for the [f.0]
+    of [f = &Acosh(x)]: 0 at 1, and otherwise [ziv]. [DyLogHyp.v] and
+    [DyLogExact.acosh_dir_exact_with] prove it with [acosh_dir_with]. *)
+Definition acosh_slow (x : f64) (up : bool) : option f64 :=
+  if eq x DyadicExp.one then Some zero else ziv (ev_acosh x) up 2.
+
+(** [pub(crate) fn acosh(x: f64, up: bool) -> f64]. The body calls
+    [acosh_slow(&Acosh(x), up)] where the fast path returns [None]. *)
 Definition acosh_dir_with (x : f64) (up : bool) : option f64 :=
   if is_nan x || eq x infinity then Some x
   else if lt x DyadicExp.one then Some B754_nan
-  else match fast_acosh_dir false x up with Some r => Some r | None => ziv (ev_acosh x) up 1 end.
+  else
+    match fast_acosh_dir false x up with
+    | Some r => Some r
+    | None => acosh_slow x up
+    end.
 
 (** [pub(crate) fn atanh(x: f64, up: bool) -> f64] *)
 Definition atanh_dir_with (x : f64) (up : bool) : option f64 :=
@@ -4320,19 +4372,40 @@ Definition atanh_dir := atanh_dir_with Dyadic.ziv.
 Section DriverNear.
 Variable ziv_near : (nat -> option Dyadic.encl) -> nat -> option f64.
 
-(** [pub(crate) fn ln_near(x: f64) -> f64] *)
+(** [fn ln_near_slow(f: &Ln) -> f64], with [x] for the [f.0] of
+    [f = &Ln(x)]: 0 at 1, and otherwise [ziv_near]. [DyLogNear.v] proves
+    it with [ln_near_with]. *)
+Definition ln_near_slow (x : f64) : option f64 :=
+  if eq x DyadicExp.one then Some zero else ziv_near (ev_ln x) 1.
+
+(** [pub(crate) fn ln_near(x: f64) -> f64]. The body calls
+    [ln_near_slow(&Ln(x))] where the fast path returns [None]. *)
 Definition ln_near_with (x : f64) : option f64 :=
   match log_rules x with
   | Some r => Some r
-  | None => match fast_ln_near false x with Some r => Some r | None => ziv_near (ev_ln x) 1 end
+  | None =>
+      match fast_ln_near false x with
+      | Some r => Some r
+      | None => ln_near_slow x
+      end
   end.
 
-(** [pub(crate) fn log2_near(x: f64) -> f64] *)
+(** [fn log2_near_slow(f: &Log2) -> f64], with [x] for the [f.0] of
+    [f = &Log2(x)]: 0 at 1, and otherwise [ziv_near]. [DyLogNear.v]
+    proves it with [log2_near_with]. *)
+Definition log2_near_slow (x : f64) : option f64 :=
+  if eq x DyadicExp.one then Some zero else ziv_near (ev_log2 x) 1.
+
+(** [pub(crate) fn log2_near(x: f64) -> f64]. The body calls
+    [log2_near_slow(&Log2(x))] where the fast path returns [None]. *)
 Definition log2_near_with (x : f64) : option f64 :=
   match log_rules x with
   | Some r => Some r
   | None =>
-      match fast_log2_near false x with Some r => Some r | None => ziv_near (ev_log2 x) 1 end
+      match fast_log2_near false x with
+      | Some r => Some r
+      | None => log2_near_slow x
+      end
   end.
 
 (** [pub(crate) fn log10_near(x: f64) -> f64], as [log10_dir_with]. *)
@@ -4356,11 +4429,22 @@ Definition asinh_near_with (x : f64) : option f64 :=
   else if lt (fabs x) DyadicExp.tiny_near then Some x
   else match fast_asinh_near false x with Some r => Some r | None => ziv_near (ev_asinh x) 2 end.
 
-(** [pub(crate) fn acosh_near(x: f64) -> f64] *)
+(** [fn acosh_near_slow(f: &Acosh) -> f64], with [x] for the [f.0] of
+    [f = &Acosh(x)]: 0 at 1, and otherwise [ziv_near]. [DyLogNear.v]
+    proves it with [acosh_near_with]. *)
+Definition acosh_near_slow (x : f64) : option f64 :=
+  if eq x DyadicExp.one then Some zero else ziv_near (ev_acosh x) 2.
+
+(** [pub(crate) fn acosh_near(x: f64) -> f64]. The body calls
+    [acosh_near_slow(&Acosh(x))] where the fast path returns [None]. *)
 Definition acosh_near_with (x : f64) : option f64 :=
   if is_nan x || eq x infinity then Some x
   else if lt x DyadicExp.one then Some B754_nan
-  else match fast_acosh_near false x with Some r => Some r | None => ziv_near (ev_acosh x) 1 end.
+  else
+    match fast_acosh_near false x with
+    | Some r => Some r
+    | None => acosh_near_slow x
+    end.
 
 (** [pub(crate) fn atanh_near(x: f64) -> f64] *)
 Definition atanh_near_with (x : f64) : option f64 :=

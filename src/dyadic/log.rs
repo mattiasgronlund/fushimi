@@ -13,15 +13,17 @@
 // below, the powers 10^k from 1 to 10^22 for log10, whose results are the integers k. Ziv's
 // strategy cannot settle an argument whose result is an `f64` unless an enclosure has that
 // `f64` as its bound in the direction of the rounding (the header of `src/dyadic/exp.rs` says
-// why). The other arguments with such results are 1 for ln and acosh and 2^k for log2, for
-// which the evaluations below give exact enclosures. `ziv` computes the rest from an `Eval`.
+// why). The other arguments with such results are 1 for ln and acosh and 2^k for log2, which
+// each function settles before `ziv`, where its fast path returns `None` (`ln_dir_slow`,
+// `log2_dir_slow` with `log2_pow2`, and `acosh_slow`). `ziv` computes the rest from an `Eval`.
 // The functions rounded to nearest have the same rules, with |x| < 2^-27 (`TINY_NEAR`) for
-// asinh and atanh, below which the results are less than half an ulp from x, and `ziv_near`
-// computes the rest from the same `Eval`s. None of the results is the midpoint of two adjacent
-// `f64`s, which an enclosure could settle only if the midpoint were one of its bounds: log2 x
-// and log10 x are rational only at the powers of 2 and of 10, where they are integers, and
-// ln x, asinh x, acosh x and atanh x are transcendental wherever they are not 0, by the theorem
-// of Lindemann and Weierstrass.
+// asinh and atanh, below which the results are less than half an ulp from x. ln, log2 and
+// acosh rounded to nearest settle 1 before `ziv_near` in the same way (`ln_near_slow` and the
+// others), and `ziv_near` computes the rest from the same `Eval`s. None of the results is the
+// midpoint of two adjacent `f64`s, which an enclosure could settle only if the midpoint were
+// one of its bounds: log2 x and log10 x are rational only at the powers of 2 and of 10, where
+// they are integers, and ln x, asinh x, acosh x and atanh x are transcendental wherever they
+// are not 0, by the theorem of Lindemann and Weierstrass.
 //
 // The evaluations reduce ln x to ln x = e ln 2 + ln m for m = x / 2^e in [1/√2, √2), where
 // ln m = 2 atanh s for s = (m - 1) / (m + 1), as (1 + s) / (1 - s) = m, with
@@ -36,40 +38,43 @@
 // `rocq/theories/Model.v` transcribes each function of this file except the tests, so it has
 // to be updated along with them. `rocq/theories/DyLog.v` and `rocq/theories/DyLogHyp.v` prove
 // that each of the six functions, at a finite argument in its domain and where it does not
-// panic, returns a value on the side of its result that the rounding is on, and, where a rule
-// or the fast path settles the argument or a rounding test of `ziv` passes, its result rounded
-// as `mpfr_round` in `rocq/theories/Mpfr.v` says. They build on `rocq/theories/DyLogCore.v` for
-// `atanh_series`, `reduce`, `ln_dy` and `ln_encl`, `rocq/theories/DyLogRules.v` for the
-// identities that the evaluations use and the rules of `log_rules` and of the powers of 10,
-// and `rocq/theories/DyLogTiny.v` for the rules of asinh and atanh at tiny arguments.
-// `rocq/theories/DyLogNear.v` proves that each of the six functions rounded to nearest, at a
-// finite argument in its domain, where a rule or the fast path settles the argument or a
-// rounding test of `ziv_near` passes, returns its result rounded to nearest as `near_round` in
-// `rocq/theories/NearF64.v` says, from the same enclosures and bounds and the cells of
-// `rocq/theories/NearCells.v`. `rocq/theories/DyLogExact.v` proves that each of the six
-// functions returns its result, in both directions, at every finite argument in its domain at
-// which it is an `f64`, asinh and acosh under the hypothesis `exp_not_quadratic` of
-// `rocq/theories/ExpQuadratic.v` that e^r, for a rational r other than 0, is not a root of a
-// nonzero polynomial of degree at most 2 with integer coefficients, so that these are the
-// arguments above: from `ev_ln_one`, `ev_log2_exact` and `ev_acosh_one` in
-// `rocq/theories/DyLogPoint.v` for the exact enclosures, `fast_acosh_one` in
-// `rocq/theories/FastAhyp.v`, that the fast path of acosh returns `None` at 1,
-// `pow2_rational` and `pow10_rational` in `rocq/theories/PowFactor.v` and `exp_irrational` in
-// `rocq/theories/ExpIrrational.v`. Other than that, it is not proved that a test passes by the
-// cap of `ziv` or of `ziv_near`, nor that the evaluations do not panic, nor that no result is
-// a midpoint.
+// panic, returns a value on the side of its result that the rounding is on, and, where a rule,
+// the fast path or a test of an exact point settles the argument or a rounding test of `ziv`
+// passes, its result rounded as `mpfr_round` in `rocq/theories/Mpfr.v` says. They build on
+// `rocq/theories/DyLogCore.v` for `atanh_series`, `reduce`, `ln_dy` and `ln_encl`,
+// `rocq/theories/DyLogRules.v` for the identities that the evaluations use and the rules of
+// `log_rules` and of the powers of 10, and `rocq/theories/DyLogTiny.v` for the rules of asinh
+// and atanh at tiny arguments. `rocq/theories/DyLogNear.v` proves that each of the six
+// functions rounded to nearest, at a finite argument in its domain, where a rule, the fast
+// path or a test of an exact point settles the argument or a rounding test of `ziv_near`
+// passes, returns its result rounded to nearest as `near_round` in `rocq/theories/NearF64.v`
+// says, from the same enclosures and bounds and the cells of `rocq/theories/NearCells.v`.
+// `rocq/theories/DyLogExact.v` proves that each of the six functions returns its result, in
+// both directions, at every finite argument in its domain at which it is an `f64`, asinh and
+// acosh under the hypothesis `exp_not_quadratic` of `rocq/theories/ExpQuadratic.v` that e^r,
+// for a rational r other than 0, is not a root of a nonzero polynomial of degree at most 2
+// with integer coefficients, so that these are the arguments above: from the tests of x = 1
+// before `ziv`, `log2_pow2_spec` in `rocq/theories/DyLog.v`, that `log2_pow2` returns log2 x
+// where it returns, `ev_log2_exact` in `rocq/theories/DyLogPoint.v` for the exact enclosure
+// of log2 2^k where `log2_pow2` returns `None`, which the proof does not rule out,
+// `fast_acosh_one` in `rocq/theories/FastAhyp.v`, that the fast path of acosh returns `None`
+// at 1, `pow2_rational` and `pow10_rational` in `rocq/theories/PowFactor.v` and
+// `exp_irrational` in `rocq/theories/ExpIrrational.v`. Other than that, it is not proved that
+// a test passes by the cap of `ziv` or of `ziv_near`, nor that the evaluations do not panic,
+// nor that no result is a midpoint.
 //
 // ln x, log2 x and log10 x try a fast path in double-double after their rules, and before the
 // powers of 10 for log10 x, `ziv` and `ziv_near` (`fast_ln` and `fast_log_by`). It computes
 // the result times 2^-k, for an integer k, as h + l within 2^-68 with 1 <= |h| < 2, and rounds
 // it with the tests of `src/dyadic/fast.rs`, or returns `None` at x = 1, where the result is
-// 0, and where a test fails, and then the function calls `ziv` or `ziv_near` as before. At
-// x = 2^n other than 1, where log2 x = n is an `f64`, the fast path computes n exactly, with
-// l = 0, so that the directed test fails, as for 2^x in `src/dyadic/exp.rs`, and the exact
-// enclosures settle x as above, and the test rounded to nearest passes and returns n. At
-// x = 10^k other than 1, where log10 x = k is an `f64`, the directed tests fail too, as a test
-// that passes puts the result strictly between two adjacent `f64`s, and the rule settles x;
-// the test rounded to nearest returns k where it passes, and the rule where it fails.
+// 0, and where a test fails, and then the function settles the exact points above and calls
+// `ziv` or `ziv_near` on the rest. At x = 2^n other than 1, where log2 x = n is an `f64`, the
+// fast path computes n exactly, with l = 0, so that the directed test fails, as for 2^x in
+// `src/dyadic/exp.rs`, and `log2_pow2` settles x as above, and the test rounded to nearest
+// passes and returns n. At x = 10^k other than 1, where log10 x = k is an `f64`, the directed
+// tests fail too, as a test that passes puts the result strictly between two adjacent `f64`s,
+// and the rule settles x; the test rounded to nearest returns k where it passes, and the rule
+// where it fails.
 // `rocq/theories/FastLogCore.v` bounds the error of `ln_core`, from
 // `rocq/theories/FastLogReduce.v` for its reduction, `rocq/theories/FastLogTables.v` for its
 // table and constants, and `rocq/theories/FastLogPoly.v` for its polynomial,
@@ -548,7 +553,7 @@ fn fast_ln_dir<const FMA: bool>(x: f64, up: bool) -> Option<f64> {
 // Always inlined, as is `fast_log10_dir`: LLVM did not inline them into `log2_dir` and
 // `log10_dir` on its own, and the calls there, with `up` in a register, cost 10 to 13
 // instructions per directed `log2` or `log10` on random arguments, in a crate that links
-// `cr` (cachegrind).
+// `cr`, built for Haswell (cachegrind, row 121).
 #[inline(always)]
 fn fast_log2_dir<const FMA: bool>(x: f64, up: bool) -> Option<f64> {
     let (h, l, k) = fast_log_by::<FMA>(x, C2, ONE)?;
@@ -577,6 +582,24 @@ fn fast_log2_near<const FMA: bool>(x: f64) -> Option<f64> {
 fn fast_log10_near<const FMA: bool>(x: f64) -> Option<f64> {
     let (h, l, k) = fast_log_by::<FMA>(x, C10, LG2)?;
     round_near_signed_branch(h, l, k)
+}
+
+// log2 x = k at x = 2^k, from the bits b of a finite x > 0, and `None` at the other x: a normal
+// x is 2^k where its fraction field f is 0, with k its biased exponent b >> 52 less 1023, and a
+// subnormal x is f 2^-1074, with b = f, so it is 2^k where f is a power of 2, with k the
+// trailing zeros of f less 1074. `rocq/theories/DyLog.v` proves that where it returns, it
+// returns log2 x (`log2_pow2_spec`); that it returns k at every 2^k is tested
+// (`log2_pow2_at_powers_of_2` in `src/dyadic/log/tests.rs`), not proved.
+fn log2_pow2(x: f64) -> Option<f64> {
+    let b = x.to_bits();
+    let f = b & ((1 << 52) - 1);
+    if f == 0 {
+        Some(((b >> 52) as i64 - 1023) as f64)
+    } else if b == f && f.is_power_of_two() {
+        Some((i64::from(f.trailing_zeros()) - 1074) as f64)
+    } else {
+        None
+    }
 }
 
 // The bounds of the fast paths of asinh, acosh and atanh: asinh t and atanh t below `AHYP_NEAR`
@@ -768,7 +791,7 @@ fn fast_atanh<const FMA: bool>(x: f64) -> Option<(f64, f64, i64)> {
 // Always inlined, as are the drivers `asinh` to `atanh_near` below: with the near branches
 // inside, LLVM no longer inlined the drivers into `cr::asinh_rd` and the others, where `up` is
 // a constant, which cost up to about 8 instructions per call also on the arguments outside the
-// near ranges (cachegrind).
+// near ranges (cachegrind, in the tests of the crate, built for Haswell, row 99).
 #[inline(always)]
 fn fast_asinh_dir<const FMA: bool>(x: f64, up: bool) -> Option<f64> {
     let t = x.abs();
@@ -860,8 +883,28 @@ fn ln_dir_with<const FMA: bool, const UP: bool>(x: f64) -> f64 {
         Some(r) => r,
         None => match fast_ln_dir::<FMA>(x, UP) {
             Some(r) => r,
-            None => ziv(&Ln(x), UP, 1),
+            None => ln_dir_slow::<UP>(&Ln(x)),
         },
+    }
+}
+
+// What `ln_dir_with` does where the fast path returns `None`, out of line, at the x of
+// `f = &Ln(x)`, as are the others of the file that test an exact point before `ziv` or
+// `ziv_near`. With the test inline, LLVM merged the return of its constant with the constant
+// returns of `log_rules`, and every return of the function then copied the result from another
+// register (objdump, in builds for x86-64, with and without `fushimi_force_no_fma`). Out of line
+// and of x, the call was a tail call, and in builds for Haswell the frame of `ln_dir_with` was
+// then set up before `log_rules`, two more instructions on each return of `log_rules`
+// (objdump). Of the `&Ln(x)` that `ziv` takes, which points into the frame of `ln_dir_with`,
+// the call is not a tail call, as in `exp2_dir_slow`.
+#[inline(never)]
+fn ln_dir_slow<const UP: bool>(f: &Ln) -> f64 {
+    let x = f.0;
+    if x == 1.0 {
+        // ln 1 = 0, where the fast path returns `None`.
+        0.0
+    } else {
+        ziv(f, UP, 1)
     }
 }
 
@@ -877,8 +920,20 @@ fn ln_near_with<const FMA: bool>(x: f64) -> f64 {
         Some(r) => r,
         None => match fast_ln_near::<FMA>(x) {
             Some(r) => r,
-            None => ziv_near(&Ln(x), 1),
+            None => ln_near_slow(&Ln(x)),
         },
+    }
+}
+
+// What `ln_near_with` does where the fast path returns `None`, out of line as `ln_dir_slow`.
+#[inline(never)]
+fn ln_near_slow(f: &Ln) -> f64 {
+    let x = f.0;
+    if x == 1.0 {
+        // ln 1 = 0, as in `ln_dir_slow`.
+        0.0
+    } else {
+        ziv_near(f, 1)
     }
 }
 
@@ -905,8 +960,18 @@ fn log2_dir_with<const FMA: bool, const UP: bool>(x: f64) -> f64 {
         Some(r) => r,
         None => match fast_log2_dir::<FMA>(x, UP) {
             Some(r) => r,
-            None => ziv(&Log2(x), UP, 1),
+            None => log2_dir_slow::<UP>(&Log2(x)),
         },
+    }
+}
+
+// What `log2_dir_with` does where the fast path returns `None`, out of line as `ln_dir_slow`.
+#[inline(never)]
+fn log2_dir_slow<const UP: bool>(f: &Log2) -> f64 {
+    match log2_pow2(f.0) {
+        // log2(2^k) = k, where the directed test fails.
+        Some(k) => k,
+        None => ziv(f, UP, 1),
     }
 }
 
@@ -922,8 +987,20 @@ fn log2_near_with<const FMA: bool>(x: f64) -> f64 {
         Some(r) => r,
         None => match fast_log2_near::<FMA>(x) {
             Some(r) => r,
-            None => ziv_near(&Log2(x), 1),
+            None => log2_near_slow(&Log2(x)),
         },
+    }
+}
+
+// What `log2_near_with` does where the fast path returns `None`, out of line as `ln_dir_slow`.
+#[inline(never)]
+fn log2_near_slow(f: &Log2) -> f64 {
+    let x = f.0;
+    if x == 1.0 {
+        // log2 1 = 0, where the fast path returns `None`; it returns n at the other 2^n.
+        0.0
+    } else {
+        ziv_near(f, 1)
     }
 }
 
@@ -1058,8 +1135,25 @@ fn acosh_with<const FMA: bool>(x: f64, up: bool) -> f64 {
     } else {
         match fast_acosh_dir::<FMA>(x, up) {
             Some(r) => r,
-            None => ziv(&Acosh(x), up, 1),
+            None => acosh_slow(&Acosh(x), up),
         }
+    }
+}
+
+// What `acosh_with` does where the fast path returns `None`, out of line as `ln_dir_slow`.
+#[inline(never)]
+fn acosh_slow(f: &Acosh, up: bool) -> f64 {
+    let x = f.0;
+    if x == 1.0 {
+        // acosh 1 = 0, where the fast path returns `None`.
+        0.0
+    } else {
+        // `ziv` starts at 2 limbs, as in `log10_dir_with`: when it started at 1 limb here,
+        // level 1 decided no call at the arguments of `hard_cases`, `random_levels` and
+        // `full_hard_cases` in `src/cr/tests/mpfr/hard_cases.rs` other than those at 1, which
+        // the test above now settles, in builds for Haswell and without an FMA (measured, not
+        // proved).
+        ziv(f, up, 2)
     }
 }
 
@@ -1079,8 +1173,22 @@ fn acosh_near_with<const FMA: bool>(x: f64) -> f64 {
     } else {
         match fast_acosh_near::<FMA>(x) {
             Some(r) => r,
-            None => ziv_near(&Acosh(x), 1),
+            None => acosh_near_slow(&Acosh(x)),
         }
+    }
+}
+
+// What `acosh_near_with` does where the fast path returns `None`, out of line as `ln_dir_slow`.
+#[inline(never)]
+fn acosh_near_slow(f: &Acosh) -> f64 {
+    let x = f.0;
+    if x == 1.0 {
+        // acosh 1 = 0, as in `acosh_slow`.
+        0.0
+    } else {
+        // `ziv_near` starts at 2 limbs, as `ziv` in `acosh_slow`: here too level 1 decided no
+        // call of those other than at 1 (measured, not proved).
+        ziv_near(f, 2)
     }
 }
 

@@ -316,14 +316,19 @@ Lemma acosh_dir_post :
   is_finite x = true -> acosh_dom (B2R x) -> DyadicLog.acosh_dir_with z x up = Some v ->
   post up (Racosh (B2R x)) v.
 Proof.
-intros z post Hp Hz x up v Fx Dx H. unfold DyadicLog.acosh_dir_with in H.
+intros z post Hp Hz x up v Fx Dx H. unfold DyadicLog.acosh_dir_with, DyadicLog.acosh_slow in H.
 rewrite (fin_not_nan x Fx), (fin_neq_inf x Fx) in H. cbn [orb] in H.
 destruct (lt x DyadicExp.one) eqn:G; cbv iota in H.
 { exfalso. apply lt_R in G; [|exact Fx|reflexivity].
   rewrite dexp_one_R in G. unfold acosh_dom in Dx. lra. }
 destruct (DyadicLog.fast_acosh_dir false x up) eqn:F; cbv iota in H.
 { injection H as <-. apply Hp. exact (fast_acosh_dir_correct false x up _ Fx Dx F). }
-apply (Hz (DyadicLog.ev_acosh x) up 1%nat); [|exact H].
+destruct (Model.eq x DyadicExp.one) eqn:E1.
+{ (* acosh 1 = ln (1 + sqrt 0) = 0, which [zero] is. *)
+  injection H as <-. apply Hp. unfold rounds. apply rnd_exact; [reflexivity|].
+  rewrite (eq_one_R x Fx E1). unfold Racosh.
+  replace (1 * 1 - 1)%R with 0%R by ring. rewrite sqrt_0, Rplus_0_r, ln_1. reflexivity. }
+eapply (Hz (DyadicLog.ev_acosh x) up _); [|exact H].
 intros n a Hn Ha. exact (ev_acosh_correct x n a Fx Dx Hn Ha).
 Qed.
 
@@ -343,10 +348,11 @@ Theorem acosh_dir_strict :
   forall x up v,
   DyadicLog.acosh_dir_with ziv_strict x up = Some v -> DyadicLog.acosh_dir x up = Some v.
 Proof.
-intros x up v. unfold DyadicLog.acosh_dir, DyadicLog.acosh_dir_with.
+intros x up v. unfold DyadicLog.acosh_dir, DyadicLog.acosh_dir_with, DyadicLog.acosh_slow.
 destruct (is_nan x || eq x infinity); [exact (fun h => h)|].
 destruct (lt x DyadicExp.one); [exact (fun h => h)|].
-destruct (DyadicLog.fast_acosh_dir false x up); [exact (fun h => h)|apply ziv_strict_ziv].
+destruct (DyadicLog.fast_acosh_dir false x up); [exact (fun h => h)|].
+destruct (Model.eq x DyadicExp.one); [exact (fun h => h)|apply ziv_strict_ziv].
 Qed.
 
 (** [|x| > 1.0] and [|x| == 1.0] are false on [atanh_dom]. *)

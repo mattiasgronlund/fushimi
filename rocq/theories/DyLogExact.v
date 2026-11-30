@@ -14,9 +14,14 @@
     from 0 to 22 for [log10] ([f64_pow2], [f64_pow10]). [asinh x = s] and
     [acosh x = s] give [(e^s)^2 - 2 x e^s -+ 1 = 0], so [s = 0] under the
     hypothesis [exp_not_quadratic] of [ExpQuadratic.v], at [x = ±0] and
-    [x = 1]. [ev_ln] and [ev_acosh] enclose 0 by the point 0 at [x = 1],
-    and [ev_log2] encloses [k] by the point [k] at [x = 2^k]
-    ([ev_ln_one], [ev_acosh_one], [ev_log2_exact] of [DyLogPoint.v]);
+    [x = 1]. [ln] and [acosh] return [zero] at [x = 1] by their tests
+    [x == 1.0] before the driver, and [log2] returns [k] at [x = 2^k] by
+    [log2_pow2] ([log2_pow2_spec] of [DyLog.v]) or, where that returns
+    [None], which this file does not rule out, by the driver on
+    [ev_log2], which encloses [k] by the point [k] ([ev_log2_exact] of
+    [DyLogPoint.v]). So the premise [driver_exact_zero z] of
+    [ln_dir_exact_with], [log2_dir_exact_with] and [acosh_dir_exact_with]
+    is not used, and is kept so that their statements stay as they were;
     [log10] returns [k] at [x = 10^k] by its rule, and [asinh] and
     [atanh] return [x] at [x = ±0]. Where the result is 0, [ln], [log2], [log10] and [acosh]
     return [zero], the [f64] [+0], and [asinh] and [atanh] return [x]. *)
@@ -149,12 +154,13 @@ assert (V0 : B2R v = 0).
 assert (X1 : B2R x = 1) by (rewrite <- E, V0; apply exp_0).
 rewrite (dle_one x Fx X1) in Dx |- *.
 destruct Hz as [Hz | ->]; [contradiction |].
-(* No rule of [log_rules] applies to 1, so [ln] is the driver on
-   [ev_ln 1], which encloses 0 by the point 0 at every level
-   ([ev_ln_one]). *)
-unfold DyadicLog.ln_dir_with.
+(* No rule of [log_rules] applies to 1, and the fast path returns [None]
+   there ([fast_ln_one]), so [ln] returns [zero] by its test [x == 1.0]
+   before the driver. *)
+unfold DyadicLog.ln_dir_with, DyadicLog.ln_dir_slow.
 rewrite (log_rules_finite_pos DyadicExp.one (proj1 one_B2R) Dx), fast_ln_one.
-apply Hz0; [lia | exact ev_ln_one].
+replace (Model.eq DyadicExp.one DyadicExp.one) with true by (vm_compute; reflexivity).
+reflexivity.
 Qed.
 
 Theorem ln_dir_exact :
@@ -208,19 +214,27 @@ intros z Hz1 Hz0 x v up Fx Dx Fv H Hz.
    is an [f64] only for [-1074 <= k <= 1023] ([f64_pow2]). *)
 destruct (dle_log_int 2 ltac:(lra) pow2_rational x v Fx Fv Dx H) as (k & Vk & Xk).
 pose proof (f64_pow2 x k Fx Xk) as Rk.
-(* No rule of [log_rules] applies, so [log2] is the driver on
+(* No rule of [log_rules] applies. At [x = 1] the fast path returns
+   [None] ([fast_log2_one]) and [log2_pow2 1] is [zero]. Elsewhere the
+   fast path returns [v] where it returns, then [log2_pow2] does
+   ([log2_pow2_spec]), and otherwise [log2] is the driver on
    [ev_log2 x], which encloses [k] by the point [k] at every level
    ([ev_log2_exact]). *)
-unfold DyadicLog.log2_dir_with. rewrite (log_rules_finite_pos x Fx Dx).
+unfold DyadicLog.log2_dir_with, DyadicLog.log2_dir_slow. rewrite (log_rules_finite_pos x Fx Dx).
 destruct (Z.eq_dec k 0) as [-> | Nk].
 - destruct Hz as [Hz | ->]; [contradiction |].
-  assert (F : DyadicLog.fast_log2_dir false x up = None).
-  { rewrite (dle_one x Fx ltac:(rewrite Xk; reflexivity)). apply fast_log2_one. }
-  rewrite F. cbv iota.
-  apply Hz0; [lia |]. intros n Hn. exact (ev_log2_exact x 0 n Fx Xk Rk Hn).
+  rewrite (dle_one x Fx ltac:(rewrite Xk; reflexivity)), fast_log2_one. cbv iota.
+  replace (DyadicLog.log2_pow2 DyadicExp.one) with (Some zero) by (vm_compute; reflexivity).
+  reflexivity.
 - assert (Nv : B2R v <> 0) by (rewrite Vk; apply not_0_IZR; exact Nk).
   destruct (DyadicLog.fast_log2_dir false x up) eqn:F; cbv iota.
   { f_equal. exact (fast_log2_exact x up v _ Fx Dx Fv H Nv F). }
+  destruct (DyadicLog.log2_pow2 x) as [w |] eqn:P; cbv iota.
+  { destruct (log2_pow2_spec x w Fx Dx P) as (Fw & Ew & _).
+    f_equal. apply B2R_inj.
+    - apply dle_strict; [exact Fw | rewrite Ew, H; exact Nv].
+    - apply dle_strict; [exact Fv | exact Nv].
+    - rewrite Ew, H. reflexivity. }
   apply Hz1; [exact Fv | exact Nv | lia |].
   intros n Hn. rewrite Vk. exact (ev_log2_exact x k n Fx Xk Rk Hn).
 Qed.
@@ -354,14 +368,15 @@ assert (X1 : B2R x = 1) by (rewrite V0, exp_0 in E; lra).
 rewrite (dle_one x Fx X1).
 destruct Hz as [Hz | ->]; [contradiction |].
 (* [1 < 1] is false, and the fast path returns [None] at 1
-   ([fast_acosh_one]), so [acosh] is the driver on [ev_acosh 1], which
-   encloses 0 by the point 0 at every level ([ev_acosh_one]). *)
-unfold DyadicLog.acosh_dir_with.
+   ([fast_acosh_one]), so [acosh] returns [zero] by its test [x == 1.0]
+   before the driver. *)
+unfold DyadicLog.acosh_dir_with, DyadicLog.acosh_slow.
 replace (is_nan DyadicExp.one || Model.eq DyadicExp.one infinity) with false
   by (vm_compute; reflexivity).
 replace (lt DyadicExp.one DyadicExp.one) with false by (vm_compute; reflexivity).
 cbv iota. rewrite fast_acosh_one. cbv iota.
-apply Hz0; [lia | exact ev_acosh_one].
+replace (Model.eq DyadicExp.one DyadicExp.one) with true by (vm_compute; reflexivity).
+reflexivity.
 Qed.
 
 Theorem acosh_dir_exact :

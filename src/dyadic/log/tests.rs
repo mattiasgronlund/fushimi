@@ -420,6 +420,29 @@ fn close_to_an_f64() {
     }
 }
 
+// `log2_pow2` at every 2^k from 2^-1074 to 2^1023, where it returns k, +0 for k = 0, and at the
+// `f64`s next to each, where it returns `None` but at those that are powers of 2 too, as next to
+// the subnormal powers. `log2_dir_slow` takes k from it at 2^k, where the fast path of log2 in
+// the directions fails. `log2_pow2_spec` in `rocq/theories/DyLog.v` proves only that where it
+// returns, it returns log2 x.
+#[test]
+fn log2_pow2_at_powers_of_2() {
+    let power = |x: f64| (-1074..=1023).any(|j| pow2(j) == x);
+    for k in -1074..=1023 {
+        let x = pow2(k);
+        assert_eq!(
+            log2_pow2(x).map(f64::to_bits),
+            Some(f64::from(k).to_bits()),
+            "log2_pow2({x:e})"
+        );
+        for y in [next_down(x), next_up(x)] {
+            if y > 0.0 && !power(y) {
+                assert!(log2_pow2(y).is_none(), "log2_pow2({y:e}) is not `None`");
+            }
+        }
+    }
+}
+
 // The hardest arguments that a search found, as (function, x): those whose results are the
 // closest to an `f64` relative to the result, so that a directed rounding of them needs the
 // most bits. The search, a harness outside the crate, rounded each argument down and up at the
@@ -1647,22 +1670,22 @@ mod mpfr {
         (y, ziv_level())
     }
 
-    // ln 1 and acosh 1 in the three roundings, log2 2^k in both directions for every k from
-    // -1074 to 1023, and log2 1 to nearest are exact results that the rules and the fast paths
-    // of `log.rs` leave to `ziv` and `ziv_near`. Each reaches them, and the first rounding test
-    // that they make passes and gives the result: `Ln` and `Acosh` give the point 0 at 1, and
-    // `Log2` the point k at 2^k, at every level (`ev_ln_one`, `ev_acosh_one` and `ev_log2_exact`
-    // in `rocq/theories/DyLogPoint.v`; `exact_enclosures` tests levels 1 and 64), so this holds
-    // whichever level the call starts at. log2 2^k to nearest for k other than 0 is not here:
-    // its fast path settles it.
+    // ln 1 and acosh 1 in the three roundings, and log2 2^k in the three roundings for every k
+    // from -1074 to 1023, are exact results, +0 and k, that `log.rs` settles before `ziv` and
+    // `ziv_near`, so that `ziv_level` stays (0, 0): the arms for x = 1 after the fast paths of
+    // ln, of log2 to nearest and of acosh, and `log2_pow2` after the fast path of log2 in the
+    // directions, give the results that `ziv` and `ziv_near` gave there, and the fast path of
+    // log2 to nearest settles 2^k for k other than 0. The exact enclosures of `Ln`, `Acosh` and
+    // `Log2` at these points (`ev_ln_one`, `ev_acosh_one` and `ev_log2_exact` in
+    // `rocq/theories/DyLogPoint.v`) no longer decide them; `exact_enclosures` still tests those.
     #[test]
-    fn exact_points_reach_ziv() {
+    fn exact_points_before_ziv() {
         let exact = |i: usize, x: f64, up: Option<bool>, want: f64| {
             let (y, (level, failed)) = with_level(i, x, up);
             assert!(
-                y.to_bits() == want.to_bits() && level > 0 && failed == 0,
+                y.to_bits() == want.to_bits() && level == 0 && failed == 0,
                 "{}({x:e}), up = {up:?}: {y:e} at level {level} after {failed} failed tests, not \
-                 {want:e} from the first test of `ziv`",
+                 {want:e} before `ziv`",
                 FUNCTIONS[i].0
             );
         };
@@ -1672,11 +1695,10 @@ mod mpfr {
             }
         }
         for k in -1074..=1023 {
-            for up in [false, true] {
-                exact(LOG2, pow2(k), Some(up), f64::from(k));
+            for up in [Some(false), Some(true), None] {
+                exact(LOG2, pow2(k), up, f64::from(k));
             }
         }
-        exact(LOG2, 1.0, None, 0.0);
     }
 
     // One argument per call of `ziv` and `ziv_near` in `log.rs`, as (function, to nearest, x):
@@ -1717,6 +1739,47 @@ mod mpfr {
                     level > 0,
                     "{}({x:e}), up = {up:?}: `ziv` not reached",
                     FUNCTIONS[i].0
+                );
+            }
+            super::check(i, x);
+        }
+    }
+
+    // One argument per call of `ziv` and `ziv_near` in acosh, each of which starts at 2 limbs,
+    // as (function, to nearest, x): one at which its fast path fails in both directions, so that
+    // it reaches `ziv` in both, and one at which it fails to nearest, so that it reaches
+    // `ziv_near`. Each is, of the arguments of acosh in `src/cr/tests/mpfr/hard_cases.wc` at
+    // which it reaches that call and the test at 2 limbs passes, in builds for Haswell, for
+    // x86-64 and for x86-64 without an FMA, the one with the highest h, the hardness that its
+    // comment there gives, with ties going to the first in the file. They are those of
+    // `ZIV_CASES` for acosh.
+    const START_2_CASES: [(usize, bool, f64); 2] = [
+        (ACOSH, false, 8.687148032216733e203), // h=118
+        (ACOSH, true, 2.2463502879690864e220), // h=115
+    ];
+
+    // Each argument of `START_2_CASES` reaches its call of `ziv` or `ziv_near`, which starts at
+    // 2 limbs, and the first test that it makes passes: `ziv_level` gives (2, 0). With a start at
+    // 1 limb it gave (2, 1), as the test at 1 limb failed, in builds for Haswell, for x86-64 and
+    // for x86-64 without an FMA. The function gives MPFR's roundings there, in both directions and
+    // to nearest (`check`).
+    #[test]
+    fn hard_cases_start_at_2() {
+        for (i, near, x) in START_2_CASES {
+            let ups: &[Option<bool>] = if near {
+                &[None]
+            } else {
+                &[Some(false), Some(true)]
+            };
+            for &up in ups {
+                let (_, level) = with_level(i, x, up);
+                assert!(
+                    level == (2, 0),
+                    "{}({x:e}), up = {up:?}: `ziv` at level {} after {} failed tests, not at \
+                     2 after none",
+                    FUNCTIONS[i].0,
+                    level.0,
+                    level.1
                 );
             }
             super::check(i, x);

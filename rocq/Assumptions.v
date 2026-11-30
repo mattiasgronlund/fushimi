@@ -677,6 +677,7 @@ Print Assumptions DyLog.ln_dir_strict.
 Print Assumptions DyLog.log2_dir_correct.
 Print Assumptions DyLog.log2_dir_side.
 Print Assumptions DyLog.log2_dir_strict.
+Print Assumptions DyLog.log2_pow2_spec.
 Print Assumptions DyLog.log10_dir_correct.
 Print Assumptions DyLog.log10_dir_side.
 Print Assumptions DyLog.log10_dir_strict.

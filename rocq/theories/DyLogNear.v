@@ -237,11 +237,14 @@ Theorem ln_near_correct :
   is_finite x = true -> log_dom (B2R x) -> DyadicLog.ln_near_with ziv_near_strict x = Some v ->
   near_round (ln (B2R x)) v.
 Proof.
-intros x v Fx Dx H. unfold DyadicLog.ln_near_with in H.
+intros x v Fx Dx H. unfold DyadicLog.ln_near_with, DyadicLog.ln_near_slow in H.
 rewrite (log_rules_finite_pos x Fx Dx) in H.
 destruct (DyadicLog.fast_ln_near false x) eqn:F; cbv iota in H.
 { injection H as <-. exact (fast_ln_near_correct false x _ Fx Dx F). }
-apply (ziv_near_strict_correct (DyadicLog.ev_ln x) 1%nat _ v); [|exact H].
+destruct (Model.eq x DyadicExp.one) eqn:E1.
+{ (* ln 1 = 0, which [zero] is. *)
+  injection H as <-. rewrite (eq_one_R x Fx E1), ln_1. exact (near_exact zero eq_refl). }
+eapply (ziv_near_strict_correct (DyadicLog.ev_ln x) _ _ v); [|exact H].
 intros n a Hn Ha. exact (ev_ln_correct x n a Hn Ha).
 Qed.
 
@@ -250,11 +253,16 @@ Theorem log2_near_correct :
   is_finite x = true -> log_dom (B2R x) -> DyadicLog.log2_near_with ziv_near_strict x = Some v ->
   near_round (Rlog2 (B2R x)) v.
 Proof.
-intros x v Fx Dx H. unfold DyadicLog.log2_near_with in H.
+intros x v Fx Dx H. unfold DyadicLog.log2_near_with, DyadicLog.log2_near_slow in H.
 rewrite (log_rules_finite_pos x Fx Dx) in H.
 destruct (DyadicLog.fast_log2_near false x) eqn:F; cbv iota in H.
 { injection H as <-. exact (fast_log2_near_correct false x _ Fx Dx F). }
-apply (ziv_near_strict_correct (DyadicLog.ev_log2 x) 1%nat _ v); [|exact H].
+destruct (Model.eq x DyadicExp.one) eqn:E1.
+{ (* log2 1 = 0, which [zero] is. *)
+  injection H as <-. rewrite (eq_one_R x Fx E1).
+  replace (Rlog2 1) with 0%R by (unfold Rlog2, Rlog; rewrite ln_1; unfold Rdiv; ring).
+  exact (near_exact zero eq_refl). }
+eapply (ziv_near_strict_correct (DyadicLog.ev_log2 x) _ _ v); [|exact H].
 intros n a Hn Ha. exact (ev_log2_correct x n a Hn Ha).
 Qed.
 
@@ -289,21 +297,26 @@ apply (ziv_near_strict_correct (DyadicLog.ev_asinh x) 2%nat _ v); [|exact H].
 intros n a Hn Ha. exact (ev_asinh_correct x n a Hn Ha).
 Qed.
 
-(** [x < 1.0] is false on [acosh_dom], so only the loop remains, at
-    [x = 1] too. *)
+(** [x < 1.0] is false on [acosh_dom], so only the fast path, the test
+    [x == 1.0] of [acosh_near_slow] and the loop remain. *)
 Theorem acosh_near_correct :
   forall x v,
   is_finite x = true -> acosh_dom (B2R x) -> DyadicLog.acosh_near_with ziv_near_strict x = Some v ->
   near_round (Racosh (B2R x)) v.
 Proof.
-intros x v Fx Dx H. unfold DyadicLog.acosh_near_with in H.
+intros x v Fx Dx H. unfold DyadicLog.acosh_near_with, DyadicLog.acosh_near_slow in H.
 rewrite (fin_not_nan x Fx), (fin_neq_inf x Fx) in H. cbn [orb] in H.
 destruct (lt x DyadicExp.one) eqn:G; cbv iota in H.
 { exfalso. apply lt_R in G; [|exact Fx|reflexivity].
   rewrite dexp_one_R in G. unfold acosh_dom in Dx. lra. }
 destruct (DyadicLog.fast_acosh_near false x) eqn:F; cbv iota in H.
 { injection H as <-. exact (fast_acosh_near_correct false x _ Fx Dx F). }
-apply (ziv_near_strict_correct (DyadicLog.ev_acosh x) 1%nat _ v); [|exact H].
+destruct (Model.eq x DyadicExp.one) eqn:E1.
+{ (* acosh 1 = ln (1 + sqrt 0) = 0, which [zero] is. *)
+  injection H as <-. rewrite (eq_one_R x Fx E1). unfold Racosh.
+  replace (1 * 1 - 1)%R with 0%R by ring. rewrite sqrt_0, Rplus_0_r, ln_1.
+  exact (near_exact zero eq_refl). }
+eapply (ziv_near_strict_correct (DyadicLog.ev_acosh x) _ _ v); [|exact H].
 intros n a Hn Ha. exact (ev_acosh_correct x n a Fx Dx Hn Ha).
 Qed.
 
@@ -338,17 +351,19 @@ Qed.
 Theorem ln_near_strict :
   forall x v, DyadicLog.ln_near_with ziv_near_strict x = Some v -> DyadicLog.ln_near x = Some v.
 Proof.
-intros x v. unfold DyadicLog.ln_near, DyadicLog.ln_near_with.
+intros x v. unfold DyadicLog.ln_near, DyadicLog.ln_near_with, DyadicLog.ln_near_slow.
 destruct (DyadicLog.log_rules x); [exact (fun h => h)|].
-destruct (DyadicLog.fast_ln_near false x); [exact (fun h => h)|apply ziv_near_strict_ziv].
+destruct (DyadicLog.fast_ln_near false x); [exact (fun h => h)|].
+destruct (Model.eq x DyadicExp.one); [exact (fun h => h)|apply ziv_near_strict_ziv].
 Qed.
 
 Theorem log2_near_strict :
   forall x v, DyadicLog.log2_near_with ziv_near_strict x = Some v -> DyadicLog.log2_near x = Some v.
 Proof.
-intros x v. unfold DyadicLog.log2_near, DyadicLog.log2_near_with.
+intros x v. unfold DyadicLog.log2_near, DyadicLog.log2_near_with, DyadicLog.log2_near_slow.
 destruct (DyadicLog.log_rules x); [exact (fun h => h)|].
-destruct (DyadicLog.fast_log2_near false x); [exact (fun h => h)|apply ziv_near_strict_ziv].
+destruct (DyadicLog.fast_log2_near false x); [exact (fun h => h)|].
+destruct (Model.eq x DyadicExp.one); [exact (fun h => h)|apply ziv_near_strict_ziv].
 Qed.
 
 Theorem log10_near_strict :
@@ -373,7 +388,8 @@ Theorem acosh_near_strict :
   forall x v,
   DyadicLog.acosh_near_with ziv_near_strict x = Some v -> DyadicLog.acosh_near x = Some v.
 Proof.
-intros x v. unfold DyadicLog.acosh_near, DyadicLog.acosh_near_with. near_strict.
+intros x v. unfold DyadicLog.acosh_near, DyadicLog.acosh_near_with, DyadicLog.acosh_near_slow.
+near_strict.
 Qed.
 
 Theorem atanh_near_strict :
