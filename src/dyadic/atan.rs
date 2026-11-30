@@ -68,6 +68,17 @@
 // rational r other than 0. Other than that, it is not proved that a test passes by the cap of
 // `ziv` or of `ziv_near`.
 //
+// `rocq/theories/DyAtanEvWidth.v` and `rocq/theories/DyAsinEvWidth.v` prove that the
+// enclosures of the four evaluations at N limbs, at the arguments at which the drivers take
+// them, are at most 2^(7 - 64 N) |f| wide for the result f, from the widths of the operations
+// of `Encl` in `rocq/theories/DyWidth.v`, of π in `rocq/theories/DyPiWidth.v`, of `series` and
+// `atan_series` in `rocq/theories/DySeriesWidth.v`, of `atan_encl` in
+// `rocq/theories/DyAtanWidth.v` and of `asin_parts` in `rocq/theories/DyAsinWidth.v`. With
+// `rocq/theories/DyZivGap.v`, a test would pass by the cap at an argument whose result is
+// farther than 2^-4089 |f| from every `f64` and, to nearest, from every midpoint of two
+// adjacent `f64`s too, but no theorem states that, and it is not proved of any argument that
+// its result is that far.
+//
 // `rocq/theories/DyAtanSome.v` and `rocq/theories/DyAsinSome.v` prove that the models of the
 // four functions, in both directions and to nearest, return at every argument, so that they do
 // not panic at an `assert!` or `expect` of this file, of `src/dyadic.rs` or of `src/limbs.rs`.
@@ -207,7 +218,8 @@ const NO_HALVE: f64 = 1.0 / 8.0;
 // 2^(exp + 64 N), and e = -(exp + 64 N) if that is positive. ceil((64 N + 4) / e) makes
 // z^n < 2^-(64 N + 4), and so does 14 N + 2 for z <= 0.0396, which gives 4.65 bits a term:
 // v^2 for v = u / (1 + √(1 + u^2)) and |u| <= 0.4144 is at most that, and so is u^2 for
-// |u| <= `NO_HALVE`.
+// |u| <= `NO_HALVE`. `sw_terms` in `rocq/theories/DySeriesWidth.v` proves h^n <= 2^-(64 N + 4)
+// for the upper bound h of z where it is in [0, 1/24].
 fn terms<const N: usize>(z: &Encl<N>) -> u64 {
     let cap = 14 * N as u64 + 2;
     let bits = 64 * N as i64;

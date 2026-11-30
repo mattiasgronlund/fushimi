@@ -267,7 +267,8 @@ pub(crate) fn ln10<const N: usize>() -> (Dyadic<N>, Encl<N>) {
 /// An enclosure of π: [h, h + 2^-(64 N - 2)] for the h of the top 64 N bits of its table, as
 /// π / 2^-4222 has 4,224 bits, the top one set. Its callers shift it, add it and multiply it
 /// by an `f64` with `Encl::mul`, which rounds, so that none needs h times an integer to be
-/// exact, as those of ln 2 and ln 10 do, and h keeps all of its bits.
+/// exact, as those of ln 2 and ln 10 do, and h keeps all of its bits. `pi_width` in
+/// `rocq/theories/DyPiWidth.v` proves that it is at most 2^-(64 N - 2) wide.
 pub(crate) fn pi<const N: usize>() -> Encl<N> {
     let (h, l) = split(&PI, -4222, 0);
     Encl { lo: h, hi: h }.add(&l)

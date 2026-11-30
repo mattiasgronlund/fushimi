@@ -14,7 +14,10 @@
     [DyExp.v], [DyHyp.v], those about its logarithms, [DyLog.v] and [DyLogHyp.v],
     those about π and its inverse trigonometric functions, [DyConstPi.v],
     [DyAtan.v], [DyAsin.v], [DyAtanEnclSome.v], [DyAtanSome.v] and
-    [DyAsinSome.v], the one about its trigonometric functions,
+    [DyAsinSome.v], those about the widths of its enclosures and the
+    widths at which a level of Ziv's strategy passes, from [DyWidth.v] to
+    [DyZivGap.v],
+    the one about its trigonometric functions,
     [DyTrig.v], those about its powers, [DyPown.v], [DyPowMaybe.v] and
     [DyPow.v], those
     about its functions rounded to nearest, from [DyDriverNear.v] to
@@ -49,7 +52,8 @@ From Fushimi Require Import Encoding AddRu SubRu TwoProduct MulRu DivRu SqrtRdRu
   PointTheorems PointDec PointValid.
 From Fushimi Require Limbs KnuthStep Knuth NatOps DyRound DyConv DyIsqrt DyOps DyDriver
   DyConst DyExpRules DyExp DyHyp DyLog DyLogHyp DyConstPi DyAtan DyAsin DyAtanEnclSome DyAtanSome
-  DyAsinSome DyTrig DyPown DyPowMaybe DyPow
+  DyAsinSome DyWidth DyPiWidth DySeriesWidth DyAtanWidth DyAsinWidth DyAsinEvWidth DyAtanEvWidth
+  DyZivGap DyTrig DyPown DyPowMaybe DyPow
   DyDriverNear DyExpNear DyLogNear DyAtanNear DyTrigNear DyPowNearExact DyPowNear CrPow DyPoint
   DyPointDec.
 From Fushimi Require RootReal RootRound DyIcbrt DyCbrt DyHypotExact DyHypotOdd DyHypot CrRoot.
@@ -706,6 +710,33 @@ Print Assumptions DyAsinSome.asin_dir_some.
 Print Assumptions DyAsinSome.asin_near_some.
 Print Assumptions DyAsinSome.acos_dir_some.
 Print Assumptions DyAsinSome.acos_near_some.
+Print Assumptions DyWidth.encl_point_width.
+Print Assumptions DyWidth.encl_point_amax.
+Print Assumptions DyWidth.encl_neg_width.
+Print Assumptions DyWidth.encl_neg_amax.
+Print Assumptions DyWidth.encl_add_width_amax.
+Print Assumptions DyWidth.encl_add_amax.
+Print Assumptions DyWidth.encl_sub_width_amax.
+Print Assumptions DyWidth.encl_sub_amax.
+Print Assumptions DyWidth.encl_mul_width.
+Print Assumptions DyWidth.encl_mul_amax.
+Print Assumptions DyWidth.encl_div_width.
+Print Assumptions DyWidth.encl_div_amax.
+Print Assumptions DyWidth.encl_sqrt_width.
+Print Assumptions DyWidth.encl_sqrt_amax.
+Print Assumptions DyWidth.encl_mul_u64_width.
+Print Assumptions DyWidth.encl_mul_u64_amax.
+Print Assumptions DyWidth.encl_div_u64_width.
+Print Assumptions DyWidth.encl_div_u64_amax.
+Print Assumptions DyWidth.encl_shl_width.
+Print Assumptions DyWidth.encl_shl_amax.
+Print Assumptions DyPiWidth.pi_width.
+Print Assumptions DyAtanEvWidth.ev_atan_width.
+Print Assumptions DyAtanEvWidth.ev_atan2_width.
+Print Assumptions DyAsinEvWidth.ev_asin_width.
+Print Assumptions DyAsinEvWidth.ev_acos_width.
+Print Assumptions DyZivGap.ziv_at_passes_gap.
+Print Assumptions DyZivGap.ziv_near_at_passes_gap.
 Print Assumptions DyTrig.sin_dir_correct.
 Print Assumptions DyTrig.sin_dir_side.
 Print Assumptions DyTrig.sin_dir_strict.

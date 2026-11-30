@@ -29,14 +29,17 @@
 // levels that `ziv` uses (`ZIV_LEVEL`) or the statements of `ziv` and `ziv_near` that set it:
 // only the tests compile them, and they change no result. `rocq/theories/DyRound.v`,
 // `rocq/theories/DyConv.v`, `rocq/theories/DyIsqrt.v`, `rocq/theories/DyOps.v` and
-// `rocq/theories/DyDriver.v` prove them correct, and `rocq/theories/DyGrow.v` bounds the
-// exponents of the enclosures that they return. `ziv` does not panic at its cap of 64 limbs:
-// where no rounding test passes, it returns the bound of the enclosure at 64 limbs on the side
-// of the rounding, rounded outward. `DyDriver.v` shows that it returns the correct rounding
-// where a test passes, from a `start` of at most 64 as every function of the kernel gives
-// (`ziv_strict_correct` and `ziv_strict_ziv`), and a value on the side of the rounding
-// wherever the evaluation does not panic (`ziv_side`). That the value at the cap is within one
-// `f64` of the correct rounding is not proved.
+// `rocq/theories/DyDriver.v` prove them correct, `rocq/theories/DyGrow.v` bounds the
+// exponents of the enclosures that they return, and `rocq/theories/DyWidth.v` their widths.
+// `ziv` does not panic at its cap of 64 limbs: where no rounding test passes, it returns the
+// bound of the enclosure at 64 limbs on the side of the rounding, rounded outward. `DyDriver.v`
+// shows that it returns the correct rounding where a test passes, from a `start` of at most 64
+// as every function of the kernel gives (`ziv_strict_correct` and `ziv_strict_ziv`), and a
+// value on the side of the rounding wherever the evaluation does not panic (`ziv_side`).
+// `rocq/theories/DyZivGap.v` shows that a level passes, in both directions, once its enclosure
+// is narrower than the distance from the number that it encloses to every `f64`
+// (`ziv_at_passes_gap`), but not at which numbers some level is that narrow. That the value at
+// the cap is within one `f64` of the correct rounding is not proved.
 //
 // `rocq/theories/DyConvNear.v` proves that `to_f64_near` rounds to nearest, ties to even, as
 // `near_round` in `rocq/theories/NearF64.v` says, with `rocq/theories/NearRound.v` for the
@@ -46,7 +49,10 @@
 // unlike `==`, tell -0 from +0, so that a passing test also fixes the sign of a zero.
 // `ziv_near` does not panic at its cap either: where no test passes, it returns the rounding
 // to nearest of a bound of the enclosure at 64 limbs (`ziv_near_cap_round`), which is not
-// known to be the rounding of the number that `f` encloses. `rocq/theories/NearCells.v` gives
+// known to be the rounding of the number that `f` encloses. A level of `ziv_near` passes once
+// its enclosure is narrower than the distance from that number to every m 2^e with integers
+// |m| < 2^54 and e >= -1075, which holds every `f64` and every midpoint of two adjacent ones
+// (`ziv_near_at_passes_gap` in `DyZivGap.v`). `rocq/theories/NearCells.v` gives
 // the real numbers that round to nearest to the `f64`s of the rules of the functions rounded
 // to nearest.
 //
