@@ -344,7 +344,7 @@ destruct (lt (fabs x) DyadicExp.tiny_near) eqn:G3; cbv iota in H.
 destruct (DyadicLog.fast_atanh_near false x) eqn:F; cbv iota in H.
 { injection H as <-.
   exact (fast_atanh_near_correct false x _ Fx (conj (fast_not_tiny_near x Fx G3) A) F). }
-apply (ziv_near_strict_correct (DyadicLog.ev_atanh x) 1%nat _ v); [|exact H].
+eapply (ziv_near_strict_correct (DyadicLog.ev_atanh x) _ _ v); [|exact H].
 intros n a Hn Ha. exact (ev_atanh_correct x n a Fx Dx Hn Ha).
 Qed.
 

@@ -904,7 +904,12 @@ fn ln_dir_slow<const UP: bool>(f: &Ln) -> f64 {
         // ln 1 = 0, where the fast path returns `None`.
         0.0
     } else {
-        ziv(f, UP, 1)
+        // `ziv` starts at 2 limbs, as in `log10_dir_with`. When it started at 1 limb here,
+        // level 1 also decided some hard cases next to 1 at the arguments of `hard_cases`,
+        // `random_levels` and `full_hard_cases` in `src/cr/tests/mpfr/hard_cases.rs`, in
+        // builds for Haswell and without an FMA, which now take a 2-limb evaluation
+        // (measured, not proved).
+        ziv(f, UP, 2)
     }
 }
 
@@ -933,7 +938,10 @@ fn ln_near_slow(f: &Ln) -> f64 {
         // ln 1 = 0, as in `ln_dir_slow`.
         0.0
     } else {
-        ziv_near(f, 1)
+        // `ziv_near` starts at 2 limbs, as `ziv` in `ln_dir_slow`: here too level 1 also
+        // decided some of those hard cases, which now take a 2-limb evaluation (measured, not
+        // proved).
+        ziv_near(f, 2)
     }
 }
 
@@ -971,7 +979,11 @@ fn log2_dir_slow<const UP: bool>(f: &Log2) -> f64 {
     match log2_pow2(f.0) {
         // log2(2^k) = k, where the directed test fails.
         Some(k) => k,
-        None => ziv(f, UP, 1),
+        // `ziv` starts at 2 limbs, as in `log10_dir_with`. When it started at 1 limb here,
+        // level 1 also decided a few hard cases at the arguments of `random_levels` in
+        // `src/cr/tests/mpfr/hard_cases.rs`, in builds for Haswell and without an FMA, which
+        // now take a 2-limb evaluation (measured, not proved).
+        None => ziv(f, UP, 2),
     }
 }
 
@@ -1000,7 +1012,10 @@ fn log2_near_slow(f: &Log2) -> f64 {
         // log2 1 = 0, where the fast path returns `None`; it returns n at the other 2^n.
         0.0
     } else {
-        ziv_near(f, 1)
+        // `ziv_near` starts at 2 limbs, as `ziv` in `log2_dir_slow`: here too level 1 also
+        // decided a few of those hard cases, which now take a 2-limb evaluation (measured, not
+        // proved).
+        ziv_near(f, 2)
     }
 }
 
@@ -1219,7 +1234,11 @@ fn atanh_with<const FMA: bool>(x: f64, up: bool) -> f64 {
     } else {
         match fast_atanh_dir::<FMA>(x, up) {
             Some(r) => r,
-            None => ziv(&Atanh(x), up, 1),
+            // `ziv` starts at 2 limbs, as in `log10_dir_with`. When it started at 1 limb here,
+            // level 1 also decided a hard case near 1e-8 at the arguments of `full_hard_cases`
+            // in `src/cr/tests/mpfr/hard_cases.rs`, in builds for Haswell and without an FMA,
+            // which now takes a 2-limb evaluation (measured, not proved).
+            None => ziv(&Atanh(x), up, 2),
         }
     }
 }
@@ -1250,7 +1269,10 @@ fn atanh_near_with<const FMA: bool>(x: f64) -> f64 {
     } else {
         match fast_atanh_near::<FMA>(x) {
             Some(r) => r,
-            None => ziv_near(&Atanh(x), 1),
+            // `ziv_near` starts at 2 limbs, as `ziv` in `atanh_with`: here too level 1 also
+            // decided some hard cases near 1e-8, which now take a 2-limb evaluation (measured,
+            // not proved).
+            None => ziv_near(&Atanh(x), 2),
         }
     }
 }

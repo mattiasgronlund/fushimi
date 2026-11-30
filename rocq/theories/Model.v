@@ -4270,7 +4270,7 @@ Variable ziv : (nat -> option Dyadic.encl) -> bool -> nat -> option f64.
     [DyLog.v] and [DyLogExact.ln_dir_exact_with] prove it with
     [ln_dir_with]. *)
 Definition ln_dir_slow (x : f64) (up : bool) : option f64 :=
-  if eq x DyadicExp.one then Some zero else ziv (ev_ln x) up 1.
+  if eq x DyadicExp.one then Some zero else ziv (ev_ln x) up 2.
 
 (** [pub(crate) fn ln(x: f64, up: bool) -> f64], which calls
     [ln_dir::<true>(x)] if [up] and [ln_dir::<false>(x)] otherwise: this
@@ -4292,7 +4292,7 @@ Definition ln_dir_with (x : f64) (up : bool) : option f64 :=
     ([log2_pow2]), and otherwise [ziv]. [DyLog.v] and
     [DyLogExact.log2_dir_exact_with] prove it with [log2_dir_with]. *)
 Definition log2_dir_slow (x : f64) (up : bool) : option f64 :=
-  match log2_pow2 x with Some k => Some k | None => ziv (ev_log2 x) up 1 end.
+  match log2_pow2 x with Some k => Some k | None => ziv (ev_log2 x) up 2 end.
 
 (** [pub(crate) fn log2(x: f64, up: bool) -> f64], with [log2_dir] as
     [ln_dir] in [ln]. The body calls [log2_dir_slow::<UP>(&Log2(x))]
@@ -4356,7 +4356,7 @@ Definition atanh_dir_with (x : f64) (up : bool) : option f64 :=
   else if gt t DyadicExp.one then Some B754_nan
   else if eq t DyadicExp.one then Some (if gt x zero then infinity else DyadicExp.neg_infinity)
   else if lt t DyadicExp.tiny_hyp then Some (DyadicExp.away x up)
-  else match fast_atanh_dir false x up with Some r => Some r | None => ziv (ev_atanh x) up 1 end.
+  else match fast_atanh_dir false x up with Some r => Some r | None => ziv (ev_atanh x) up 2 end.
 
 End Driver.
 
@@ -4376,7 +4376,7 @@ Variable ziv_near : (nat -> option Dyadic.encl) -> nat -> option f64.
     [f = &Ln(x)]: 0 at 1, and otherwise [ziv_near]. [DyLogNear.v] proves
     it with [ln_near_with]. *)
 Definition ln_near_slow (x : f64) : option f64 :=
-  if eq x DyadicExp.one then Some zero else ziv_near (ev_ln x) 1.
+  if eq x DyadicExp.one then Some zero else ziv_near (ev_ln x) 2.
 
 (** [pub(crate) fn ln_near(x: f64) -> f64]. The body calls
     [ln_near_slow(&Ln(x))] where the fast path returns [None]. *)
@@ -4394,7 +4394,7 @@ Definition ln_near_with (x : f64) : option f64 :=
     [f = &Log2(x)]: 0 at 1, and otherwise [ziv_near]. [DyLogNear.v]
     proves it with [log2_near_with]. *)
 Definition log2_near_slow (x : f64) : option f64 :=
-  if eq x DyadicExp.one then Some zero else ziv_near (ev_log2 x) 1.
+  if eq x DyadicExp.one then Some zero else ziv_near (ev_log2 x) 2.
 
 (** [pub(crate) fn log2_near(x: f64) -> f64]. The body calls
     [log2_near_slow(&Log2(x))] where the fast path returns [None]. *)
@@ -4453,7 +4453,7 @@ Definition atanh_near_with (x : f64) : option f64 :=
   else if gt t DyadicExp.one then Some B754_nan
   else if eq t DyadicExp.one then Some (if gt x zero then infinity else DyadicExp.neg_infinity)
   else if lt t DyadicExp.tiny_near then Some x
-  else match fast_atanh_near false x with Some r => Some r | None => ziv_near (ev_atanh x) 1 end.
+  else match fast_atanh_near false x with Some r => Some r | None => ziv_near (ev_atanh x) 2 end.
 
 End DriverNear.
 

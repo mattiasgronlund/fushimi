@@ -1745,17 +1745,23 @@ mod mpfr {
         }
     }
 
-    // One argument per call of `ziv` and `ziv_near` in acosh, each of which starts at 2 limbs,
-    // as (function, to nearest, x): one at which its fast path fails in both directions, so that
-    // it reaches `ziv` in both, and one at which it fails to nearest, so that it reaches
-    // `ziv_near`. Each is, of the arguments of acosh in `src/cr/tests/mpfr/hard_cases.wc` at
-    // which it reaches that call and the test at 2 limbs passes, in builds for Haswell, for
-    // x86-64 and for x86-64 without an FMA, the one with the highest h, the hardness that its
-    // comment there gives, with ties going to the first in the file. They are those of
-    // `ZIV_CASES` for acosh.
-    const START_2_CASES: [(usize, bool, f64); 2] = [
+    // One argument per call of `ziv` and `ziv_near` in ln, log2, acosh and atanh, each of which
+    // starts at 2 limbs, as (function, to nearest, x): for each function, one at which its fast
+    // path fails in both directions, so that it reaches `ziv` in both, and one at which it fails
+    // to nearest, so that it reaches `ziv_near`. Each is, of the arguments of that function in
+    // `src/cr/tests/mpfr/hard_cases.wc` at which it reaches that call and the test at 2 limbs
+    // passes, in builds for Haswell, for x86-64 and for x86-64 without an FMA, the one with the
+    // highest h, the hardness that its comment there gives, with ties going to the first in the
+    // file. They are those of `ZIV_CASES` for these functions.
+    const START_2_CASES: [(usize, bool, f64); 8] = [
+        (LN, false, 1.7374296064433466e204),   // h=118
+        (LN, true, 4.492700575938173e220),     // h=115
+        (LOG2, false, 7.677667061806275e-309), // h=109, subnormal
+        (LOG2, true, 4.327990102461302e-3),    // h=108
         (ACOSH, false, 8.687148032216733e203), // h=118
         (ACOSH, true, 2.2463502879690864e220), // h=115
+        (ATANH, false, 8.940696716307164e-7),  // h=126
+        (ATANH, true, 3.0940828994190924e-4),  // h=109
     ];
 
     // Each argument of `START_2_CASES` reaches its call of `ziv` or `ziv_near`, which starts at
