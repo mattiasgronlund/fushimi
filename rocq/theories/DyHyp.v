@@ -483,7 +483,7 @@ destruct (lt (fabs x) (from_bits 0x4033000000000000)) eqn:G4; cbv iota in H.
 { destruct (DyadicExp.fast_tanh_dir false x up) eqn:F; cbv iota in H.
   { injection H as <-. apply Hp.
     exact (fast_tanh_dir_correct false x up _ Fx (hyp_arg_dir x Fx G3) F). }
-  apply (Hz (DyadicExp.ev_tanh x) up 1%nat); [|exact H].
+  eapply (Hz (DyadicExp.ev_tanh x) up _); [|exact H].
   intros n a Hn Ha. exact (ev_tanh_correct x n a Hn Ha). }
 rewrite (fin_not_nan x Fx), (fin_neq_inf x Fx), (fin_neq_ninf x Fx) in H. cbv iota in H.
 destruct (ge x (from_bits 0x4033000000000000)) eqn:G1; cbv iota in H.

@@ -936,7 +936,8 @@ fn fast_tanh_near<const FMA: bool>(x: f64) -> Option<f64> {
 // all of them below 2^-36 for e^x, 2^-44 for 2^x and 2^-47 for 10^x; next to underflow and
 // overflow: e^x at x <= -725.13 and x >= 709.7827, 2^x, other than at the integers, at
 // x <= -1063.78 and x >= 1023.99999, 10^x at x <= -319.73 and x >= 308.2547, and sinh x and
-// cosh x at |x| >= 710.47586; and tanh x rounded to nearest at |x| >= 17.26.
+// cosh x at |x| >= 710.47586; and tanh x rounded to nearest at |x| >= 17.26 and toward -∞ at
+// x from 17.33 to 18.71.
 
 // 2^-30, below which `exp_start`, `exp2_start` and `exp10_start` return 1.
 const START_SMALL: f64 = 1.0 / 1_073_741_824.0;
@@ -1000,8 +1001,14 @@ fn sinh_start(x: f64) -> usize {
     hyp_start(x.abs())
 }
 
-// The first level for tanh x rounded to nearest, of t = |x|: 2 for t < 16. `tanh_dir_with`
-// starts at 1.
+// The first level for tanh x, of t = |x|: 2 for t < 16. Unlike the first level of
+// `sinh_dir_with` (`sinh_start`), it is inline in `tanh_dir_with`: there |x| stayed in a
+// register across the inlined fast path, with no stack access added, in a crate that links `cr`,
+// built for Haswell, for x86-64 and for x86-64 without an FMA (objdump). The instructions differ
+// only at the call of `ziv`, up to register names and order, but for one more register
+// copy on the path of 2^-26 <= |x| < 1/8 of the copy without an FMA (objdump; cachegrind: 0.02
+// more instructions per call on x of either sign with a magnitude log-uniform in
+// [2^-1022, 2^10)).
 #[inline(always)]
 fn tanh_start(t: f64) -> usize {
     if t < 16.0 {
@@ -1611,7 +1618,7 @@ fn tanh_dir_with<const FMA: bool, const UP: bool>(x: f64) -> f64 {
         if let Some(r) = fast_tanh_dir::<FMA>(x, UP) {
             r
         } else {
-            ziv(&Tanh(x), UP, 1)
+            ziv(&Tanh(x), UP, tanh_start(x.abs()))
         }
     } else if x.is_nan() {
         // NaN fails the test |x| < 19, as do ±∞ and the other x with |x| >= 19.

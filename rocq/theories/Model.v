@@ -3178,7 +3178,10 @@ Definition cosh_dir_with (x : f64) (up : bool) : option f64 :=
 Definition tanh_dir_with (x : f64) (up : bool) : option f64 :=
   if lt (fabs x) tiny_hyp then Some (toward_zero x up)
   else if lt (fabs x) (from_bits 0x4033000000000000) (* 19.0 *) then
-    match fast_tanh_dir false x up with Some r => Some r | None => ziv (ev_tanh x) up 1 end
+    match fast_tanh_dir false x up with
+    | Some r => Some r
+    | None => ziv (ev_tanh x) up (tanh_start (fabs x))
+    end
   else if is_nan x then Some x
   else if eq x infinity then Some one
   else if eq x neg_infinity then Some m_one

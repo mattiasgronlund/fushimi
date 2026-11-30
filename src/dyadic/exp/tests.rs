@@ -220,8 +220,8 @@ fn regressions_hold() {
 // those of the bounds of `known`, where the evaluations have to give the same roundings, and
 // the bounds of the ranges in which `ziv` starts at 2 limbs (`exp_start` and the others), on
 // each side of which the levels have to give the same roundings: 2^-30 (`START_SMALL`), -725
-// and 709.78 for e^x, 2^-30, -1022 and 1023.99 for 2^x, 2^-30, -319 and 308.25 for 10^x, and
-// 710.47 for sinh and cosh. tanh starts at 1 limb in the directions.
+// and 709.78 for e^x, 2^-30, -1022 and 1023.99 for 2^x, 2^-30, -319 and 308.25 for 10^x,
+// 710.47 for sinh and cosh, and 16 for tanh.
 const RULE_THRESHOLDS: [&[f64]; 6] = [
     &[
         710.0,
@@ -260,7 +260,7 @@ const RULE_THRESHOLDS: [&[f64]; 6] = [
     ],
     &[711.0, 710.475860073944, TINY_HYP, SMALL, 1.0, 710.47],
     &[711.0, 710.475860073944, TINY_HYP, SMALL, 710.47],
-    &[19.0, 18.714973875118524, TINY_HYP, SMALL, 1.0],
+    &[19.0, 18.714973875118524, TINY_HYP, SMALL, 1.0, 16.0],
 ];
 
 // The arguments of `RULE_THRESHOLDS` for the function `i` and the 3 `f64`s on each side of each,
@@ -2384,22 +2384,22 @@ mod mpfr {
         (y, ziv_level())
     }
 
-    // The roundings of `with_level`: toward -∞ and toward +∞, and to nearest.
+    // The roundings of `with_level`: toward -∞ and toward +∞, toward -∞ alone, and to nearest.
     const DIRECTED: &[Option<bool>] = &[Some(false), Some(true)];
+    const DOWN: &[Option<bool>] = &[Some(false)];
     const TO_NEAREST: &[Option<bool>] = &[None];
     const ALL_THREE: &[Option<bool>] = &[Some(false), Some(true), None];
 
     // One argument per call of `ziv` and `ziv_near` in `exp.rs` that starts at 2 limbs in a range
-    // of arguments, as (function, to nearest, x): for e^x, 2^x, 10^x, sinh and cosh, one at which
-    // the fast path fails in both directions, so that the function reaches `ziv` in both, and one
-    // at which it fails to nearest, so that it reaches `ziv_near`; and for tanh, whose directions
-    // start at 1 limb, one to nearest. Each comes from the arguments of that function in
-    // `src/cr/tests/mpfr/hard_cases.wc`: of those at which `exp_start` or the other function for
-    // its first level returns 2, the function reaches that call and the test at 2 limbs passes,
-    // in builds for Haswell, for x86-64 and for x86-64 without an FMA, it is the one with the
-    // highest h, the hardness that its comment there gives, with ties going to the first in the
-    // file.
-    const START_2_CASES: [(usize, bool, f64); 11] = [
+    // of arguments, as (function, to nearest, x): for e^x, 2^x, 10^x, sinh, cosh and tanh, one at
+    // which the fast path fails in both directions, so that the function reaches `ziv` in both,
+    // and one at which it fails to nearest, so that it reaches `ziv_near`. Each comes from the
+    // arguments of that function in `src/cr/tests/mpfr/hard_cases.wc`: of those at which
+    // `exp_start` or the other function for its first level returns 2, the function reaches that
+    // call and the test at 2 limbs passes, in builds for Haswell, for x86-64 and for x86-64
+    // without an FMA, it is the one with the highest h, the hardness that its comment there
+    // gives, with ties going to the first in the file.
+    const START_2_CASES: [(usize, bool, f64); 12] = [
         (EXP, false, -1.4353822566968892e-8),  // h=113
         (EXP, true, -3.435307718054454e1),     // h=111
         (EXP2, false, 5.2123081440769376e-8),  // h=112
@@ -2410,6 +2410,7 @@ mod mpfr {
         (SINH, true, 1.8761205749638746e-4),   // h=110
         (COSH, false, 2.8610229492177742e-6),  // h=118
         (COSH, true, 3.831029794315415e0),     // h=110
+        (TANH, false, 1.788139343262481e-6),   // h=120
         (TANH, true, 2.682209014895151e-6),    // h=116
     ];
 
@@ -2444,8 +2445,12 @@ mod mpfr {
     // underflow or overflow, with an h of at most 56, the hardness that its comment there gives:
     // below, the results are subnormal or 0, and above, they are a little below 2^1024 in
     // magnitude and do not overflow. The two others are 10^x at -2.41e-17 (h=108), where
-    // |x| < 2^-30, and tanh at 19.06 (h=102), where |x| >= 16.
-    const START_1_CASES: [(usize, &[Option<bool>], f64); 11] = [
+    // |x| < 2^-30, and tanh at 19.06 (h=102), where |x| >= 16. hard_cases.wc has no argument of
+    // tanh in [16, 19), where its directions start at 1 limb, so the last entry comes from
+    // CORE-MATH's `src/binary64/tanh/tanh.wc`: of its arguments in [16, 19), tanh returns at
+    // 1 limb toward -∞ at 26, from 17.33 to 18.71, and toward +∞ at none, in builds for Haswell,
+    // for x86-64 and for x86-64 without an FMA, and this is the first of the 26 in the file.
+    const START_1_CASES: [(usize, &[Option<bool>], f64); 12] = [
         (EXP, ALL_THREE, 709.782712893384),
         (EXP, TO_NEAREST, -745.1332191019413),
         (EXP, DIRECTED, -739.5880416574616),
@@ -2457,6 +2462,7 @@ mod mpfr {
         (SINH, ALL_THREE, 710.4758600739437),
         (COSH, ALL_THREE, 710.4758600739437),
         (TANH, TO_NEAREST, 19.061547465398498),
+        (TANH, DOWN, 17.328679513998633),
     ];
 
     // Each argument of `START_1_CASES`, and for sinh and cosh its negation too, reaches its call
