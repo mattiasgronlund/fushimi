@@ -5001,6 +5001,15 @@ Definition fast_atan2_pos1 (fma : bool) (a b : f64) (neg : bool)
 (** [ERR60], 2^-60. *)
 Definition err60 : f64 := from_bits 0x3c30000000000000.
 
+(** [fn stage0_sqrt(u: f64) -> (f64, f64)], where [u.sqrt()] is [fsqrt
+    u], the literal [2.0] is [DyadicExp.two] and [fma] is [FMA].
+    [FastDdSqrt.v] proves it. *)
+Definition stage0_sqrt (fma : bool) (u : f64) : f64 * f64 :=
+  let s := fsqrt u in
+  let p := mul s s in
+  let pe := Generic.two_prod_err fma s s p in
+  (s, div (sub (sub u p) pe) (mul DyadicExp.two s)).
+
 (** [ASIN_TABLE] of [src/dyadic/atan/asin_table.rs], the Taylor
     polynomials of asin(√s) / √s at j / 256 for j from 0 to 64, each row
     [[c0h; c0l; c1; c2; c3; c4; c5; c6]] a list of 8, in
@@ -5036,7 +5045,7 @@ Definition fast_asin_poly (fma : bool) (t : f64) : f64 * f64 :=
       let u := sub DyadicExp.two (mul DyadicExp.two t) in
       let ks := add (mul u (from_bits 0x4050000000000000)) DyadicExp.shifter in
       let jd := sub ks DyadicExp.shifter in
-      let '(zh, zl) := Fast.dd_sqrt fma u zero in
+      let '(zh, zl) := stage0_sqrt fma u in
       (zh, zl, ks, sub (mul quarter u) (mul jd (from_bits 0x3f70000000000000))) in
   let j := DyadicExp.low_i32 (to_bits ks) in
   let c0h := asin_coef j 0 in

@@ -7,7 +7,10 @@
     the correction [((ah - p) - pe + al) / (2 s)] added by [Fast2Sum]. For
     [2^-900 <= ah <= 2^900] and [|al| <= 2^-52 ah] it is within [2^-100]
     of [√(ah + al)] relatively ([dd_sqrt_correct]), and returns the same
-    with and without an FMA ([dd_sqrt_fma]). *)
+    with and without an FMA ([dd_sqrt_fma]). [DyadicAtan.stage0_sqrt fma
+    u], the same at [al = 0] without the [+ al] and the [Fast2Sum], has
+    the bounds that stage 0 of [asin] and [acos] needs
+    ([stage0_sqrt_correct] and [stage0_sqrt_fma]). *)
 
 From Stdlib Require Import ZArith Reals Lra Lia Psatz.
 From Flocq Require Import Core.Core IEEE754.BinarySingleNaN Plus_error Mult_error Sterbenz.
@@ -494,6 +497,198 @@ destruct (root ah Fah Hah) as (Fs & _ & _ & _ & _ & _ & T).
 (* The square [s s] is exact, so its error is the same [f64] either way
    ([FastRound.two_prod_err_fma_eq]). *)
 cbv beta iota zeta delta [Fast.dd_sqrt].
+rewrite (two_prod_err_fma_eq _ _ Fs Fs (T true) (T false)).
+reflexivity.
+Qed.
+
+(** ** The square root of stage 0 of [asin] and [acos]
+
+    [DyadicAtan.stage0_sqrt fma u] is [Fast.dd_sqrt fma u zero] without
+    its [+ al] and its [Fast2Sum]: [(s, c)] with [s = RN(√u)] and [c =
+    RN((u - s^2) / 2s)]. For [2^-52 <= u <= 1], [s + c] is within
+    [2^-100 √u] of [√u] ([sqrt_err] at [al = 0]), [|c| <= 2^-53 s]:
+    [|√u - s| <= 2^-53 s] as [√u] is normal, so [|u - s^2| / 2s =
+    |√u - s| (√u + s) / 2s <= 2^-53 s (1 + 2^-54)], below the midpoint of
+    the [f64] [2^-53 s] and its successor ([stage0_sqrt_correct]). There
+    [s] is in [[2^-26, 1]], inside the [[2^-28, 2]] that the theorem
+    states, the range that [FastAsinPolyTail.tail_correct] takes. It
+    returns the same with and without an FMA ([stage0_sqrt_fma]). *)
+
+(** A rounding to nearest at or above [2^-1022] is within [2^-53] of the
+    result, as in [FastAhypAsinh.v]. *)
+Local Lemma rel_half_ulp :
+  forall x, bpow radix2 (-1022) <= Rabs (RN x) ->
+  Rabs (RN x - x) <= bpow radix2 (-53) * Rabs (RN x).
+Proof.
+intros x Hx.
+pose proof (ulp_FLT_le radix2 (-1074) 53 (RN x) Hx) as H.
+change (1 - 53)%Z with (-52)%Z in H.
+assert (HM : bpow radix2 (-53) = / 2 * bpow radix2 (-52))
+  by (cbn [bpow radix_val radix2]; lra).
+apply Rle_trans with (/ 2 * ulp radix2 fexp64 (RN x)).
+- apply error_le_half_ulp_round; typeclasses eauto.
+- rewrite HM. lra.
+Qed.
+
+(** If [a >= 0] is an [f64], rounding to nearest takes every number of at
+    most [a (1 + 2^-54)] in magnitude to one of at most [a]: [ulp(a) > a
+    2^-53] ([ulp_FLT_gt]), so [a (1 + 2^-54)] is below the midpoint [a +
+    ulp(a) / 2] of [a] and its successor, and [-a (1 + 2^-54)] above that
+    of [-a] and its predecessor. *)
+Local Lemma RN_le_midp_abs :
+  forall a x, format a -> 0 <= a ->
+  Rabs x <= a * (1 + bpow radix2 (-54)) -> Rabs (RN x) <= a.
+Proof.
+intros a x Fa Ha Hx.
+assert (P53 : Prec_gt_0 53) by (unfold Prec_gt_0; lia).
+pose proof (ulp_FLT_gt radix2 (-1074) 53 a) as Hu.
+rewrite Rabs_pos_eq in Hu by exact Ha.
+change (a * bpow radix2 (-53) < ulp radix2 fexp64 a) in Hu.
+assert (Hs : succ radix2 fexp64 a = a + ulp radix2 fexp64 a)
+  by (apply succ_eq_pos; exact Ha).
+assert (Hp : pred radix2 fexp64 (- a) = - (a + ulp radix2 fexp64 a))
+  by (rewrite pred_opp, Hs; reflexivity).
+assert (HM : bpow radix2 (-53) = 2 * bpow radix2 (-54))
+  by (cbn [bpow radix_val radix2]; lra).
+rewrite HM in Hu.
+apply Rabs_le_inv in Hx.
+apply Rabs_le. split.
+- apply round_N_ge_midp; [typeclasses eauto | apply generic_format_opp; exact Fa |].
+  rewrite Hp. lra.
+- apply round_N_le_midp; [typeclasses eauto | exact Fa |].
+  rewrite Hs. lra.
+Qed.
+
+Theorem stage0_sqrt_correct :
+  forall fma u zh zl,
+  is_finite u = true -> bpow radix2 (-52) <= B2R u <= 1 ->
+  DyadicAtan.stage0_sqrt fma u = (zh, zl) ->
+  is_finite zh = true /\ is_finite zl = true /\
+  Rabs (B2R zh + B2R zl - sqrt (B2R u)) <= bpow radix2 (-100) * sqrt (B2R u) /\
+  Rabs (B2R zl) <= bpow radix2 (-53) * B2R zh /\ bpow radix2 (-28) <= B2R zh <= 2.
+Proof.
+intros fma u zh zl Fu Hu Hsq.
+assert (Hu' : bpow radix2 (-900) <= B2R u <= bpow radix2 900).
+{ assert (L1 : bpow radix2 (-900) <= bpow radix2 (-52)) by (apply bpow_le; lia).
+  assert (L2 : 1 <= bpow radix2 900) by (change 1 with (bpow radix2 0); apply bpow_le; lia).
+  lra. }
+destruct (root u Fu Hu') as (Fs & Hs & (_ & Hshi) & _ & _ & _ & _).
+pose proof (rem_exact fma u Fu Hu') as Hrem. cbv zeta in Hrem.
+destruct Hrem as (Fr & Hr).
+cbv beta iota zeta delta [DyadicAtan.stage0_sqrt] in Hsq.
+(* [DyadicExp.two] is [Fast.two], the literal [2.0] of [two_R]. *)
+change (mul DyadicExp.two (fsqrt u)) with (mul Fast.two (fsqrt u)) in Hsq.
+set (s := fsqrt u) in *.
+set (r := sub (sub u (mul s s)) (Generic.two_prod_err fma s s (mul s s))) in *.
+(* [X = √u], with [|s - X| <= 2^-53 X] as [X >= 2^-450] is normal. *)
+pose proof (sqrt_range _ Hu') as HX.
+pose proof (bpow_gt_0 radix2 (-450)) as P450.
+assert (HXX : sqrt (B2R u) * sqrt (B2R u) = B2R u)
+  by (apply sqrt_sqrt; pose proof (bpow_gt_0 radix2 (-52)); lra).
+pose proof (SqrtFast.RN_rel (sqrt (B2R u))) as E1.
+rewrite (Rabs_pos_eq (sqrt (B2R u))) in E1 by lra.
+rewrite <- Hs in E1.
+specialize (E1 ltac:(apply Rle_trans with (bpow radix2 (-450)); [apply bpow_le; lia | lra])).
+(* [2^-26 <= X <= 1], so [s = RN(X)] is in [[2^-26, 1]], as both bounds
+   are [f64]s. *)
+assert (X26 : bpow radix2 (-26) <= sqrt (B2R u)).
+{ rewrite <- (sqrt_bpow radix2 (-26)). apply sqrt_le_1_alt. exact (proj1 Hu). }
+assert (X1 : sqrt (B2R u) <= 1) by (rewrite <- sqrt_1; apply sqrt_le_1_alt; lra).
+assert (S26 : bpow radix2 (-26) <= B2R s).
+{ rewrite Hs. apply round_ge_generic; [typeclasses eauto .. | | exact X26].
+  apply generic_format_FLT_bpow; [easy | lia]. }
+assert (S1 : B2R s <= 1).
+{ rewrite Hs. apply round_le_generic; [typeclasses eauto .. | | exact X1].
+  change 1 with (bpow radix2 0). apply generic_format_FLT_bpow; [easy | lia]. }
+(* [|X - s| <= 2^-53 s] relative to [s] too, as [s >= 2^-1022]. *)
+pose proof (bpow_gt_0 radix2 (-26)) as P26.
+pose proof (rel_half_ulp (sqrt (B2R u))) as E2.
+rewrite <- Hs, (Rabs_pos_eq (B2R s)) in E2 by lra.
+specialize (E2 ltac:(apply Rle_trans with (bpow radix2 (-26)); [apply bpow_le; lia | lra])).
+set (X := sqrt (B2R u)) in *.
+rewrite <- HXX in Hr.
+(* [sqrt_err] at [al = 0], where [RN(r + 0) = r] as [r] is an [f64]. *)
+assert (Hal : Rabs 0 <= bpow radix2 (-52) * (X * X)).
+{ rewrite Rabs_R0. apply Rmult_le_pos; [apply bpow_ge_0 | nra]. }
+destruct (sqrt_err X (B2R s) (B2R r) 0 HX E1 Hr Hal) as (Hs0 & _ & KQ & _ & _ & Kerr).
+assert (Rr : RN (B2R r) = B2R r)
+  by (apply round_generic; [typeclasses eauto | apply generic_format_B2R]).
+rewrite Rplus_0_r, Rr in KQ. rewrite !Rplus_0_r, Rr in Kerr.
+assert (BM : bpow radix2 1000 <= MAX) by (cbn [bpow radix_val radix2]; lra).
+(* [d = 2 s] exactly. *)
+assert (Ftwo : is_finite Fast.two = true) by reflexivity.
+assert (H452 : 2 * bpow radix2 451 < bpow radix2 1024).
+{ apply Rle_lt_trans with (bpow radix2 1 * bpow radix2 451); [right; reflexivity |].
+  rewrite <- bpow_plus. apply bpow_lt. lia. }
+assert (Fd2 : format (B2R Fast.two * B2R s)).
+{ rewrite two_R.
+  replace (2 * B2R s) with (B2R s * bpow radix2 1)
+    by (change (bpow radix2 1) with 2; ring).
+  apply SqrtSlow.format_scale_up; [apply generic_format_B2R | lia]. }
+assert (Hd2 : Rabs (B2R Fast.two * B2R s) < bpow radix2 1024).
+{ rewrite two_R, Rabs_pos_eq by lra. lra. }
+destruct (SqrtSlow.mul_exact Fast.two s Ftwo Fs Fd2 Hd2) as (Fd & Rd & _).
+rewrite two_R in Rd.
+set (d := mul Fast.two s) in *.
+(* [c = RN(r / d)]. *)
+assert (Hd0 : B2R d <> 0) by lra.
+assert (Kt : Rabs (B2R r / B2R d) <= MAX) by (rewrite Rd; lra).
+destruct (div_e r d Fr Fd Hd0 Kt) as (Fc & Rc).
+rewrite Rd in Rc.
+set (c := div r d) in *.
+rewrite <- Rc in Kerr.
+(* [c* = r / 2s = (X - s)(X + s) / 2s]: with [w = X - s], [2s c* = w^2 + 2s w]
+   and [|w| <= 2 e s] for [e = 2^-54], so [|c*| <= 2 e s (1 + e)], and
+   [RN] takes it to at most the [f64] [2 e s = 2^-53 s]. *)
+assert (Fa : format (bpow radix2 (-53) * B2R s)).
+{ rewrite Rmult_comm. apply mult_bpow_exact_FLT; [apply generic_format_B2R |].
+  assert (M : (-25 <= mag radix2 (B2R s))%Z).
+  { apply mag_ge_bpow. rewrite Rabs_pos_eq by lra.
+    change (-25 - 1)%Z with (-26)%Z. exact S26. }
+  lia. }
+assert (Hc : Rabs (B2R r / (2 * B2R s)) <=
+  bpow radix2 (-53) * B2R s * (1 + bpow radix2 (-54))).
+{ assert (HM : bpow radix2 (-53) = 2 * bpow radix2 (-54))
+    by (cbn [bpow radix_val radix2]; lra).
+  rewrite HM in E2 |- *.
+  pose proof (bpow_gt_0 radix2 (-54)) as He.
+  set (e := bpow radix2 (-54)) in *.
+  apply Rabs_le_inv in E2.
+  assert (Hq : B2R r / (2 * B2R s) * (2 * B2R s) =
+    (X - B2R s) * (X - B2R s) + 2 * B2R s * (X - B2R s))
+    by (rewrite Hr; field; lra).
+  set (q := B2R r / (2 * B2R s)) in *.
+  assert (W1 : 0 <= (2 * e * B2R s - (X - B2R s)) * (2 * e * B2R s + (X - B2R s)))
+    by (apply Rmult_le_pos; lra).
+  assert (W2 : 0 <= B2R s * (2 * e * B2R s - (X - B2R s))) by (apply Rmult_le_pos; lra).
+  assert (W3 : 0 <= B2R s * (2 * e * B2R s + (X - B2R s))) by (apply Rmult_le_pos; lra).
+  assert (W4 : 0 <= (X - B2R s) * (X - B2R s)) by apply Rle_0_sqr.
+  assert (W5 : 0 <= (e * B2R s) * (e * B2R s)) by apply Rle_0_sqr.
+  apply Rabs_le. split; apply Rmult_le_reg_r with (2 * B2R s); lra. }
+assert (Kc : Rabs (B2R c) <= bpow radix2 (-53) * B2R s).
+{ rewrite Rc. apply RN_le_midp_abs; [exact Fa | | exact Hc].
+  apply Rmult_le_pos; [apply bpow_ge_0 | lra]. }
+injection Hsq as Hzh Hzl. subst zh zl.
+assert (HM : bpow radix2 (-28) <= bpow radix2 (-26)) by (apply bpow_le; lia).
+split; [exact Fs |]. split; [exact Fc |]. split.
+{ rewrite HXX in Kerr. exact Kerr. }
+split; [exact Kc | lra].
+Qed.
+
+(** [DyadicAtan.stage0_sqrt] returns the same with and without an FMA. *)
+Theorem stage0_sqrt_fma :
+  forall u,
+  is_finite u = true -> bpow radix2 (-52) <= B2R u <= 1 ->
+  DyadicAtan.stage0_sqrt true u = DyadicAtan.stage0_sqrt false u.
+Proof.
+intros u Fu Hu.
+assert (Hu' : bpow radix2 (-900) <= B2R u <= bpow radix2 900).
+{ assert (L1 : bpow radix2 (-900) <= bpow radix2 (-52)) by (apply bpow_le; lia).
+  assert (L2 : 1 <= bpow radix2 900) by (change 1 with (bpow radix2 0); apply bpow_le; lia).
+  lra. }
+destruct (root u Fu Hu') as (Fs & _ & _ & _ & _ & _ & T).
+(* The square [s s] is exact, as in [dd_sqrt_fma]. *)
+cbv beta iota zeta delta [DyadicAtan.stage0_sqrt].
 rewrite (two_prod_err_fma_eq _ _ Fs Fs (T true) (T false)).
 reflexivity.
 Qed.

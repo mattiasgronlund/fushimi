@@ -102,7 +102,7 @@
 // (`fast_atan_pos1` and `fast_atan2_pos1`) computes the angles of the second stage by the same
 // identities, a part of them in plain `f64`. That of asin and acos is stage 0 (`fast_asin_pos0`
 // and `fast_acos_val0`), which computes them from `fast_asin_poly`, without atan, and with no
-// division but that of `dd_sqrt` above 1/2.
+// division but that of `stage0_sqrt` above 1/2.
 // Where the second stage's test fails too, or the fast path declines the argument, the function
 // calls `ziv` or `ziv_near` as before. The core of the second stage (`fast_atan_core`) takes
 // atan t, for a double-double t = th + tl in [2^-61, 129/128], as atan c + atan u for c = i / 64,
@@ -152,11 +152,11 @@
 // rounded, from either stage, with and without an FMA, with `rocq/theories/FastAtanQuot.v` for
 // the quotients of the second stage.
 // `rocq/theories/FastAsin.v` proves the same of asin and acos, from
-// `rocq/theories/FastDdSqrt.v` for `dd_sqrt` and `rocq/theories/FastAsinSqrt.v`,
-// `rocq/theories/FastAsinQuot.v`, `rocq/theories/FastAsinAngle.v` and
-// `rocq/theories/FastAsinReal.v` for the steps of the second stage. As those are correct
-// roundings, the theorems of `DyAtan.v`, `DyAsin.v` and `DyAtanNear.v` above hold where the fast
-// path returns too.
+// `rocq/theories/FastDdSqrt.v` for `dd_sqrt` and `stage0_sqrt`, and
+// `rocq/theories/FastAsinSqrt.v`, `rocq/theories/FastAsinQuot.v`,
+// `rocq/theories/FastAsinAngle.v` and `rocq/theories/FastAsinReal.v` for the steps of the second
+// stage. As those are correct roundings, the theorems of `DyAtan.v`, `DyAsin.v` and
+// `DyAtanNear.v` above hold where the fast path returns too.
 //
 // [CORE-MATH] P. Zimmermann et al., the CORE-MATH project, `src/binary64/atan/atan.c` (MIT
 // license), from which no constant or table is copied, and `src/binary64/asin/asin.c` and
@@ -1067,8 +1067,35 @@ fn fast_atan2_pos1<const FMA: bool>(
 // `fast_asin_poly`, with slack over the 7 2^-64 relative bound of `fast_asin_poly`.
 const ERR60: f64 = f64::EPSILON / 256.0;
 
+// √u in double-double for u in [2^-52, 1], as `dd_sqrt` at al = 0 [Dekker] without its `+ al`
+// and its Fast2Sum: s = RN(√u), and the correction c = RN((u - s^2) / (2 s)), with u - s^2 =
+// (u - p) - pe exact, as in `dd_sqrt`: p + pe = s^2 exactly, u - p is exact by Sterbenz's lemma,
+// and the remainder u - s^2 of a square root rounded to nearest is an `f64`. The pair is not
+// normalized, but |c| <= 2^-53 s, which the product of `fast_asin_poly` needs.
+// `rocq/theories/FastDdSqrt.v` proves that s + c is within 2^-100 √u relatively, with that
+// bound on c, and the same with and without an FMA (`stage0_sqrt_correct` and
+// `stage0_sqrt_fma`).
+// What this saves against `dd_sqrt` is the Fast2Sum. With only the `+ al` left out, rustc 1.98.1
+// built the same machine code as with `dd_sqrt` for haswell and for x86-64, where it had already
+// left out that add at al = 0. Without the Fast2Sum too, asin and acos take 3 fewer instructions
+// per call at 1/2 < |x| < 1, where stage 0 takes this square root, built for haswell and for
+// x86-64 on a CPU with FMA, and 4 fewer in the copy without FMA of the build for x86-64, with as
+// many conditional branches, and no more instructions on any set counted. Per call, that is 3.00
+// fewer (4.00 without FMA) on |x| in (1 - 2^-8, 1] and on the arguments of solidcore's acos
+// calls with 1 - |x| below 0.1, 2.75 (3.67) on all of solidcore's arguments, 1.94 (2.59) on
+// those with 1 - |x| in [0.1, 1), 1.54 (2.06) on x uniform in [-1, 1) and 1.47 (1.96) on x
+// uniform in [0, 1), and twice that for `Interval::asin` and `Interval::acos` of a point, in a
+// crate that links `cr`, cachegrind chase=no (2026-11-30, against 10d9a80e).
+#[cfg_attr(fushimi_kernel_dispatch, inline(always))]
+fn stage0_sqrt<const FMA: bool>(u: f64) -> (f64, f64) {
+    let s = u.sqrt();
+    let p = s * s;
+    let pe = two_prod_err::<FMA>(s, s, p);
+    (s, ((u - p) - pe) / (2.0 * s))
+}
+
 // asin t for t <= 1/2, and acos t above it, in double-double, for t in [2^-27, 1), without atan,
-// and with no division but that of `dd_sqrt` above 1/2, by the reduction of CORE-MATH's
+// and with no division but that of `stage0_sqrt` above 1/2, by the reduction of CORE-MATH's
 // `cr_asin` and `cr_acos` (Alexei Sibidanov, MIT), with a table of our own: asin t = t F(t^2)
 // and acos t = 2 asin √s = √u F(s) for u = 2 - 2t and s = u/4, where F(s) = asin(√s) / √s =
 // Σ a_n s^n. Row j of `ASIN_TABLE` holds the Taylor polynomial of F at j/256, rounded, for the
@@ -1095,7 +1122,7 @@ fn fast_asin_poly<const FMA: bool>(t: f64) -> (f64, f64) {
         let u = 2.0 - 2.0 * t;
         let ks = u * 64.0 + SHIFTER;
         let jd = ks - SHIFTER;
-        let (zh, zl) = dd_sqrt::<FMA>(u, 0.0);
+        let (zh, zl) = stage0_sqrt::<FMA>(u);
         (zh, zl, ks, 0.25 * u - jd * (1.0 / 256.0))
     };
     // ks is the integer SHIFTER + j, so its low 32 bits are j, in [0, 64] for t in [2^-27, 1)

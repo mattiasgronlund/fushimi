@@ -77,7 +77,7 @@ Qed.
 (** [fast_asin_poly] for [t > 1/2] ([zh + zl = √u], [s = u/4]). *)
 Lemma poly_tail_B :
   forall fma t zh zl, Model.le t DyadicLog.half = false ->
-  Fast.dd_sqrt fma (sub DyadicExp.two (mul DyadicExp.two t)) zero = (zh, zl) ->
+  DyadicAtan.stage0_sqrt fma (sub DyadicExp.two (mul DyadicExp.two t)) = (zh, zl) ->
   DyadicAtan.fast_asin_poly fma t =
   let u := sub DyadicExp.two (mul DyadicExp.two t) in
   let ks := add (mul u (from_bits 0x4050000000000000)) DyadicExp.shifter in

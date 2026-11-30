@@ -15,10 +15,11 @@
     exact case. Stage 0, [DyadicAtan.fast_asin_pos0 t] and
     [fast_acos_val0 x], does the same with [DyadicAtan.fast_asin_poly t]
     in place of [fast_asin_atan t]: [asin t] for [t <= 1/2] and [acos t]
-    above, without atan, and with no division but that of [dd_sqrt]
-    above 1/2 ([FastAsinPoly.v]), and the angle from that by [octant]
-    ([FastAtanAsm.octant_wide], as [acos t] is up to π/3 above 1/2),
-    within 2^-60 ([fast_asin_pos0_correct] and the others).
+    above, without atan, and with no division but that of
+    [DyadicAtan.stage0_sqrt] above 1/2 ([FastAsinPoly.v]), and the angle
+    from that by [octant] ([FastAtanAsm.octant_wide], as [acos t] is up
+    to π/3 above 1/2), within 2^-60 ([fast_asin_pos0_correct] and the
+    others).
     [fast_asin_dir] and the others try stage 0, and the stage of
     [fast_asin_pos] and [fast_acos_val] where it returns [None]: at
     [acos 1], and where its rounding test fails; unlike [atan] and

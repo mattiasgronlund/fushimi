@@ -2,7 +2,7 @@
 
     [DyadicAtan.fast_asin_poly t] of [Model.v] is [asin t] for [t <= 1/2]
     and [acos t] above, in double-double, without atan, and with no
-    division but that of [dd_sqrt] above 1/2, by the reduction of
+    division but that of [stage0_sqrt] above 1/2, by the reduction of
     CORE-MATH's [cr_asin] and [cr_acos]: [asin t = t
     F(t^2)], and [acos t = 2 asin √s = √u F(s)] for [u = 2 - 2t] and [s =
     u/4] ([AsinSeries.acos_half]), where [F(s) = asin(√s) / √s]. Row [j]
@@ -12,12 +12,12 @@
     2^-9 + 2^-55] ([FastAsinTable.asin_table_close]), which
     [fast_asin_poly] evaluates at [tau = s - j/256] ([FastAsinPolyGappa.v])
     and multiplies by [t], or by [√u] in double-double
-    ([FastDdSqrt.dd_sqrt_correct]). The parts are in [FastAsinPolyTail.v]
-    (the tail after the reduction), [FastAsinPolyRed.v] (the reduction
-    above 1/2) and [FastAsinPolyB.v] (the case above 1/2); the case [t <=
-    1/2] is [case_A] here. [fast_asin_poly_correct] bounds the result
-    relatively, and [fast_asin_poly_fma] shows it is the same with and
-    without an FMA. *)
+    ([FastDdSqrt.stage0_sqrt_correct]). The parts are in
+    [FastAsinPolyTail.v] (the tail after the reduction),
+    [FastAsinPolyRed.v] (the reduction above 1/2) and [FastAsinPolyB.v]
+    (the case above 1/2); the case [t <= 1/2] is [case_A] here.
+    [fast_asin_poly_correct] bounds the result relatively, and
+    [fast_asin_poly_fma] shows it is the same with and without an FMA. *)
 
 From Stdlib Require Import ZArith Reals Lra Lia.
 From Flocq Require Import Core.Core IEEE754.BinarySingleNaN Plus_error Mult_error Sterbenz.
@@ -161,11 +161,12 @@ destruct (Rle_bool_spec (B2R t) (/ 2)) as [L | L].
 - exact (case_B fma t ch cl Ft (conj L (proj2 Ht)) E).
 Qed.
 
-(** Only [Generic.two_prod_err] and [Fast.dd_sqrt] depend on the FMA. For
-    [t <= 1/2], the pair [(t, t)] is exact ([prod_exact]), so its error is
-    the same [f64] either way ([FastRound.two_prod_err_fma_eq]); for [t >
-    1/2], [Fast.dd_sqrt] is ([FastDdSqrt.dd_sqrt_fma]). The rest is
-    [tail_fma], with [j] in [[0, 64]] from [idx] or [reduce_B]. *)
+(** Only [Generic.two_prod_err] and [DyadicAtan.stage0_sqrt] depend on
+    the FMA. For [t <= 1/2], the pair [(t, t)] is exact ([prod_exact]), so
+    its error is the same [f64] either way
+    ([FastRound.two_prod_err_fma_eq]); for [t > 1/2],
+    [DyadicAtan.stage0_sqrt] is ([FastDdSqrt.stage0_sqrt_fma]). The rest
+    is [tail_fma], with [j] in [[0, 64]] from [idx] or [reduce_B]. *)
 Theorem fast_asin_poly_fma :
   forall t,
   is_finite t = true -> bpow radix2 (-27) <= B2R t < 1 ->
@@ -211,13 +212,11 @@ destruct (Rle_bool_spec (B2R t) (/ 2)) as [L | L].
   destruct R as (LB & Fu & _ & Hu & Hj & _).
   assert (Hu' : bpow radix2 (-52) <= B2R (sub DyadicExp.two (mul DyadicExp.two t)) <= 1)
     by lra.
-  assert (B' : bpow radix2 (-900) <= bpow radix2 (-52) /\ 1 <= bpow radix2 900)
-    by (split; [apply bpow_le; lia | apply (bpow_le radix2 0); lia]).
-  destruct (Fast.dd_sqrt false (sub DyadicExp.two (mul DyadicExp.two t)) zero)
+  destruct (DyadicAtan.stage0_sqrt false (sub DyadicExp.two (mul DyadicExp.two t)))
     as (zh, zl) eqn:Esq.
-  assert (Esq' : Fast.dd_sqrt true (sub DyadicExp.two (mul DyadicExp.two t)) zero = (zh, zl)).
-  { rewrite dd_sqrt_fma; [exact Esq | exact Fu | reflexivity | split; lra]. }
-  destruct (sqrt_B false _ zh zl Fu Hu' Esq) as (Fzh & _ & _ & _ & Hzh).
+  assert (Esq' : DyadicAtan.stage0_sqrt true (sub DyadicExp.two (mul DyadicExp.two t)) = (zh, zl)).
+  { rewrite stage0_sqrt_fma; [exact Esq | exact Fu | exact Hu']. }
+  destruct (stage0_sqrt_correct false _ zh zl Fu Hu' Esq) as (Fzh & _ & _ & _ & Hzh).
   rewrite (poly_tail_B true t zh zl LB Esq'), (poly_tail_B false t zh zl LB Esq). cbv zeta.
   apply tail_fma; assumption.
 Qed.

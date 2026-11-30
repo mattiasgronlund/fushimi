@@ -3,8 +3,8 @@
     For [1/2 < t < 1], [DyadicAtan.fast_asin_poly] of [Model.v] is [tail]
     ([FastAsinPolyTail.v]) at the [j] and [tau] of
     [FastAsinPolyRed.reduce_B], times [zh + zl = √u]
-    ([FastAsinPolyRed.sqrt_B]). As [acos t = 2 asin w] for [w = √s =
-    √((1 - t)/2)] ([AsinSeries.acos_half]), and [√u = 2 w], [case_B]
+    ([FastDdSqrt.stage0_sqrt_correct]). As [acos t = 2 asin w] for [w =
+    √s = √((1 - t)/2)] ([AsinSeries.acos_half]), and [√u = 2 w], [case_B]
     bounds the result relatively to [acos t]. *)
 
 From Stdlib Require Import ZArith Reals Lra Lia.
@@ -19,14 +19,14 @@ Open Scope R_scope.
 
 (** [fast_asin_poly t] is [acos t] within [7 2^-64 acos t] for [1/2 < t <
     1]. In units [u = 2^-64]: [reduce_B] gives [u' = 2 - 2t] and [j/256 +
-    tau = u'/4] exactly, and [sqrt_B] gives [zh + zl] within [2^-100 √u'],
-    with [|zl| <= 2^-53 zh], so [zh <= (1 + 2^-51) √u']. [tail_correct]
-    puts [ch + cl] within [25/4 u zh] of [(zh + zl) P] for [P = asin_poly
-    34 (u'/4)]. With [w = √(u'/4)], [√u' = 2 w] and [acos t = 2 asin w]
-    ([acos_half]). The error of [zh + zl] adds [2^-100 2w 2], as [|P| <=
-    2], and the rest of the series ([series_rest]) [2 2^-67 w = 1/8 u 2w],
-    so the total is about [6.375 u 2w], under [7 u acos t] as [w <= asin
-    w] ([asin_ge]). *)
+    tau = u'/4] exactly, and [stage0_sqrt_correct] gives [zh + zl] within
+    [2^-100 √u'], with [|zl| <= 2^-53 zh], so [zh <= (1 + 2^-51) √u'].
+    [tail_correct] puts [ch + cl] within [25/4 u zh] of [(zh + zl) P] for
+    [P = asin_poly 34 (u'/4)]. With [w = √(u'/4)], [√u' = 2 w] and [acos t
+    = 2 asin w] ([acos_half]). The error of [zh + zl] adds [2^-100 2w 2],
+    as [|P| <= 2], and the rest of the series ([series_rest]) [2 2^-67 w =
+    1/8 u 2w], so the total is about [6.375 u 2w], under [7 u acos t] as
+    [w <= asin w] ([asin_ge]). *)
 Lemma case_B :
   forall fma t ch cl,
   is_finite t = true -> / 2 < B2R t < 1 ->
@@ -54,8 +54,8 @@ set (j := DyadicExp.low_i32 (to_bits ks)) in *.
 set (tau := sub (mul DyadicAtan.quarter u) (mul jd (from_bits 0x3f70000000000000))) in *.
 destruct R as (L & Fu & Eu & Hu & Hj & Ftau & Etau & Htau).
 (* [zh + zl = √u] in double-double. *)
-destruct (Fast.dd_sqrt fma u zero) as (zh, zl) eqn:Esq.
-destruct (sqrt_B fma u zh zl Fu ltac:(rewrite B52 in Hu |- *; lra) Esq)
+destruct (DyadicAtan.stage0_sqrt fma u) as (zh, zl) eqn:Esq.
+destruct (stage0_sqrt_correct fma u zh zl Fu ltac:(rewrite B52 in Hu |- *; lra) Esq)
   as (Fzh & Fzl & Hz & Hzl & Hzh).
 (* The tail, at [j/256 + tau = u/4]. *)
 rewrite (poly_tail_B fma t zh zl L Esq) in E. cbv zeta in E.

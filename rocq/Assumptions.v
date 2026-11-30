@@ -549,6 +549,8 @@ Print Assumptions AccPow.acc_pow_dir_correct.
 Print Assumptions AccPow.acc_pow_near_correct.
 Print Assumptions FastDdSqrt.dd_sqrt_correct.
 Print Assumptions FastDdSqrt.dd_sqrt_fma.
+Print Assumptions FastDdSqrt.stage0_sqrt_correct.
+Print Assumptions FastDdSqrt.stage0_sqrt_fma.
 Print Assumptions FastLogDd.fast_ln_dd_correct.
 Print Assumptions FastLogDd.fast_ln_dd_fma.
 Print Assumptions AsinhTaylor.asinh_taylor9.
@@ -628,7 +630,6 @@ Print Assumptions FastAsinTable.asin_table_close.
 Print Assumptions FastAsinPolyGappa.asin_fl_gappa.
 Print Assumptions FastAsinPolyTail.tail_correct.
 Print Assumptions FastAsinPolyTail.tail_fma.
-Print Assumptions FastAsinPolyRed.sqrt_B.
 Print Assumptions FastAsinPolyRed.reduce_B.
 Print Assumptions FastAsinPolyB.case_B.
 Print Assumptions FastAsinPoly.fast_asin_poly_correct.

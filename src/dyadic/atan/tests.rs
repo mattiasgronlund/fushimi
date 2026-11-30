@@ -2888,6 +2888,136 @@ mod mpfr {
         println!("fast_asin_poly: at most {max} 2^-64");
     }
 
+    // `stage0_sqrt(u)` = (s, c) meets the bounds of `stage0_sqrt_correct` in
+    // `rocq/theories/FastDdSqrt.v`, |s + c - √u| <= 2^-100 √u, |c| <= 2^-53 s and
+    // 2^-28 <= s <= 2, and is the same with and without an FMA (`stage0_sqrt_fma`); and s + c is
+    // sh + sl exactly for (sh, sl) = `dd_sqrt(u, 0)`, which normalizes the same pair. On u at 2^-52
+    // and 1 and the `f64` inside each, at 4^k and the 3 `f64`s on each side of it for k in
+    // [-26, 0], those in [2^-52, 1], as u = 4^k (1 + 2^-52) gives s = 2^k and c = 2^-53 s, so
+    // that the bound on c is tight there, at u = 2 - 2t, as `fast_asin_poly` takes it, for t
+    // uniform in [1/2, 1) and with 1 - t of any exponent in [-53, -2], and at u in [2^-52, 1),
+    // uniform and log-uniform. It checks that c = 2^-53 s at u = 4^k (1 + 2^-52) for k in
+    // [-26, -1], where that u is in [2^-52, 1].
+    #[test]
+    fn stage0_sqrt_bound() {
+        let mut rng = Rng(1293);
+        let mut us = vec![pow2(-52), next_up(pow2(-52)), 1.0, next_down(1.0)];
+        for k in -26..=0 {
+            us.extend(around(pow2(2 * k), 3));
+        }
+        for n in 0..10_000 {
+            let t = if n % 2 == 0 {
+                0.5 + 0.5 * (rng.below(1 << 53) as f64 / pow2(53))
+            } else {
+                1.0 - log_uniform(&mut rng, -53, -2)
+            };
+            // 2t and 2 - 2t are exact for t in [1/2, 1].
+            us.push(2.0 - 2.0 * t);
+            us.push(in_range(&mut rng, pow2(-52), 1.0, n % 2 == 1));
+        }
+        let mut max = 0.0f64;
+        for &u in us.iter().filter(|&&u| (pow2(-52)..=1.0).contains(&u)) {
+            let (s, c) = stage0_sqrt::<false>(u);
+            assert_eq!(
+                (s.to_bits(), c.to_bits()),
+                {
+                    let (s, c) = stage0_sqrt::<true>(u);
+                    (s.to_bits(), c.to_bits())
+                },
+                "stage0_sqrt with and without an FMA at {u:e}"
+            );
+            let (sh, sl) = dd_sqrt::<HAS_FMA>(u, 0.0);
+            // Exact at `PREC` bits: u and s^2 are multiples of ulp(s)^2, so c is 0 or at least
+            // 2^-107 s in magnitude, and s + c spans fewer than 170 bits.
+            let pair = Float::with_val(PREC, s) + c;
+            let same = pair == Float::with_val(PREC, sh) + sl;
+            let r = Float::with_val(PREC, u).sqrt();
+            let d = Float::with_val(PREC, &pair - &r).abs();
+            let close = d <= Float::with_val(PREC, &r >> 100);
+            let err = (d / &r * pow2(100)).to_f64();
+            assert!(
+                close && c.abs() <= pow2(-53) * s && (pow2(-28)..=2.0).contains(&s) && same,
+                "stage0_sqrt({u:e}) = ({s:e}, {c:e}), with |s + c - √u| = {err} 2^-100 √u, and \
+                 dd_sqrt's ({sh:e}, {sl:e})"
+            );
+            max = max.max(err);
+        }
+        // u = 4^k (1 + 2^-52) is in [2^-52, 1] for k in [-26, -1].
+        for k in -26..=-1 {
+            let u = next_up(pow2(2 * k));
+            let (s, c) = stage0_sqrt::<false>(u);
+            assert!(
+                s == pow2(k) && c == pow2(-53) * s,
+                "stage0_sqrt({u:e}) = ({s:e}, {c:e}), not (2^{k}, 2^-53 2^{k})"
+            );
+        }
+        println!("stage0_sqrt: at most {max} 2^-100 √u");
+    }
+
+    // `fast_acos_val0(x)` = (h, l, e, err) meets the bounds of `fast_acos_val0_correct` in
+    // `rocq/theories/FastAsin.v`, h = RN(h + l), e in [-1021, 1022], err = 2^-p for p in
+    // [55, 105] and |acos x 2^-e - (h + l)| <= err, and is the same with and without an FMA
+    // (`fast_acos_val0_fma`), for |x| <= 1 but at 1, where it is `None`. On x of both signs at
+    // `TINY_ASIN`, below which it takes π/2 - x, at 1/2, where it takes the angle from π/2 at and
+    // below, and at 1, and the 3 `f64`s on each side of each, at 0 and 2^k for k in [-1074, -1],
+    // and at random x, uniform in [-1, 1) and of any exponent in [-1074, -1] with a random sign.
+    // It prints, for each err, the number of arguments and the largest
+    // |acos x 2^-e - (h + l)| / err.
+    #[test]
+    fn fast_acos_val0_bound() {
+        let mut rng = Rng(1294);
+        let mut xs = vec![0.0];
+        for t in [TINY_ASIN, 0.5, 1.0] {
+            xs.extend(around(t, 3));
+        }
+        xs.extend((-1074..=-1).map(pow2));
+        for _ in 0..10_000 {
+            xs.push(-1.0 + 2.0 * (rng.below(1 << 53) as f64 / pow2(53)));
+            xs.push(random_sign(&mut rng) * log_uniform(&mut rng, -1074, -1));
+        }
+        assert!(fast_acos_val0::<false>(1.0).is_none() && fast_acos_val0::<true>(1.0).is_none());
+        let mut worst = std::collections::BTreeMap::new();
+        for x in xs.into_iter().flat_map(|x| [x, -x]) {
+            if x.abs() > 1.0 || x == 1.0 {
+                continue;
+            }
+            let Some((h, l, e, err)) = fast_acos_val0::<false>(x) else {
+                panic!("fast_acos_val0({x:e}): None");
+            };
+            let bits = |p: Option<(f64, f64, i64, f64)>| {
+                p.map(|(h, l, e, err)| (h.to_bits(), l.to_bits(), e, err.to_bits()))
+            };
+            assert_eq!(
+                bits(Some((h, l, e, err))),
+                bits(fast_acos_val0::<true>(x)),
+                "fast_acos_val0 with and without an FMA at {x:e}"
+            );
+            // err = 2^-p iff it is pow2(-p) for p from its exponent bits.
+            let p = 1023 - i32::try_from(err.to_bits() >> 52).unwrap();
+            let v = Float::with_val(PREC, x).acos() >> i32::try_from(e).unwrap();
+            let d = Float::with_val(PREC, Float::with_val(PREC, &v - h) - l).abs();
+            let close = d <= err;
+            let ratio = (d / err).to_f64();
+            assert!(
+                h + l == h
+                    && (-1021..=1022).contains(&e)
+                    && (55..=105).contains(&p)
+                    && err.to_bits() == pow2(-p).to_bits()
+                    && close,
+                "fast_acos_val0({x:e}) = ({h:e}, {l:e}, {e}, {err:e}), with \
+                 |acos x 2^-e - (h + l)| = {ratio} err"
+            );
+            let w = worst.entry(err.to_bits()).or_insert((0, 0.0f64));
+            *w = (w.0 + 1, w.1.max(ratio));
+        }
+        for (err, (n, ratio)) in worst {
+            println!(
+                "fast_acos_val0, err = 2^{}: {n} arguments, at most {ratio} err",
+                f64::from_bits(err).log2()
+            );
+        }
+    }
+
     // The `f64` that `s` names, rounded to nearest, ties to even, as C's `strtod` reads it: a
     // hexadecimal float such as `0x1.ffffffffffdcp-1`, `0x.fffffffffffffp-1022` or `0x4p-1076`,
     // a decimal such as `2`, `inf`, `nan` or `snan` (here a quiet NaN), each with an optional
