@@ -5001,6 +5001,9 @@ Definition fast_atan2_pos1 (fma : bool) (a b : f64) (neg : bool)
 (** [ERR60], 2^-60. *)
 Definition err60 : f64 := from_bits 0x3c30000000000000.
 
+(** [ERR61], 2^-61. *)
+Definition err61 : f64 := from_bits 0x3c20000000000000.
+
 (** [fn stage0_sqrt(u: f64) -> (f64, f64)], where [u.sqrt()] is [fsqrt
     u], the literal [2.0] is [DyadicExp.two] and [fma] is [FMA].
     [FastDdSqrt.v] proves it. *)
@@ -5063,6 +5066,21 @@ Definition fast_asin_poly (fma : bool) (t : f64) : f64 * f64 :=
   let rl := add (Generic.two_prod_err fma zh c0h rh) (add (mul zh fl) (mul zl c0h)) in
   Fast.fast_two_sum rh rl.
 
+(** [fn octant0e(swap: bool, neg: bool, rh: f64, rl: f64) -> (f64, f64,
+    i64, f64)], as [octant], with [err60] and [err61] in place of
+    [err70]. [FastAsin.v] proves it. *)
+Definition octant0e (swap neg : bool) (rh rl : f64) : f64 * f64 * Z * f64 :=
+  match swap, neg with
+  | false, false => let '(h, l, k) := Fast.normalize rh rl in (h, l, k, err60)
+  | false, true =>
+      let '(h, l) := pio2_add DyadicExp.one (mul DyadicLog.neg_half rh) (mul DyadicLog.neg_half rl) in
+      (h, l, 1%Z, err61)
+  | true, false => let '(h, l) := pio2_add DyadicExp.one (opp rh) (opp rl) in (h, l, 0%Z, err61)
+  | true, true =>
+      let '(h, l) := pio2_add DyadicLog.half (mul DyadicLog.half rh) (mul DyadicLog.half rl) in
+      (h, l, 1%Z, err61)
+  end.
+
 (** [fn fast_asin_pos0(t: f64) -> (f64, f64, i64, f64)] and [fn
     fast_acos_val0(x: f64) -> Option<(f64, f64, i64, f64)>], as
     [fast_asin_pos] and [fast_acos_val], from [fast_asin_poly], where
@@ -5078,7 +5096,7 @@ Definition fast_acos_val0 (fma : bool) (x : f64) : option (f64 * f64 * Z * f64) 
   if eq x DyadicExp.m_one then Some (from_bits (fst PIO2), from_bits (snd PIO2), 1%Z, err70) else
   let t := fabs x in
   let '(ch, cl) := fast_asin_poly fma t in
-  let '(h, l, e, _) := octant (le t DyadicLog.half) (lt x zero) ch cl in Some (h, l, e, err60).
+  Some (octant0e (le t DyadicLog.half) (lt x zero) ch cl).
 
 (** [fn fast_atan_dir2(x: f64, up: bool) -> Option<f64>], the same for
     [asin], [acos] and [atan2], and [fn fast_atan_near2(x: f64) ->

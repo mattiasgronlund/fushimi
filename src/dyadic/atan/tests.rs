@@ -2101,9 +2101,9 @@ fn in_branch0(rng: &mut Rng, a: f64, b: f64, log: bool) -> f64 {
 
 // The same as `widened1` for stage 0 of asin and acos, at its parts (`fast_parts0`), on each
 // branch of `BRANCHES0`, half as `in_range` draws it and half log-uniform (`in_branch0`): where a
-// rounding test of stage 0 passes, but would fail with 2^6 err in place of its err, `ERR60`, asin
-// and acos give the same `f64`s with every stage as without stage 0, as the kernel and as MPFR
-// (`check_stages`).
+// rounding test of stage 0 passes, but would fail with 2^6 err in place of its err, `ERR60` or
+// `ERR61` by arm, asin and acos give the same `f64`s with every stage as without stage 0, as the
+// kernel and as MPFR (`check_stages`).
 #[test]
 fn widened0() {
     let mut rng = Rng(1290);
@@ -2352,10 +2352,12 @@ const STAGE0_SETS: [(&str, f64, f64); 6] = [
     ("1e-5", 1e-5, 1e-4),
 ];
 
-// Stage 0 of asin and acos answers at least 98% of the calls on each set of `STAGE0_SETS`, in
-// each rounding. Stage 0 takes the first rounding test of every call that has its parts
-// (`fast_parts0`), so it answers a call iff that call took one test, which passed. The test
-// prints, for each function, set and rounding, how many calls took the test and how many passed.
+// Stage 0 of asin answers at least 98% of the calls on each set of `STAGE0_SETS`, in each
+// rounding, and that of acos at least 99%, as its arms from π/2 and π test with `ERR61`
+// (`octant0e`): at 10d9a80e, with `ERR60` on them, it answered 98.83% of `u` to nearest. Stage 0
+// takes the first rounding test of every call that has its parts (`fast_parts0`), so it answers
+// a call iff that call took one test, which passed. The test prints, for each function, set and
+// rounding, how many calls took the test and how many passed.
 #[test]
 fn stage0_pass_rates() {
     let mut rng = Rng(1291);
@@ -2392,8 +2394,9 @@ fn stage0_pass_rates() {
                      {passed} answered ({:.2}%)",
                     100.0 * passed as f64 / calls as f64
                 );
+                let floor = if i == ACOS { 99 } else { 98 };
                 assert!(
-                    100 * passed >= 98 * calls,
+                    100 * passed >= floor * calls,
                     "stage 0, {name} {set} {mode_name}: {passed} of {calls} calls answered"
                 );
             }

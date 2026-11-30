@@ -17,9 +17,10 @@
     in place of [fast_asin_atan t]: [asin t] for [t <= 1/2] and [acos t]
     above, without atan, and with no division but that of
     [DyadicAtan.stage0_sqrt] above 1/2 ([FastAsinPoly.v]), and the angle
-    from that by [octant] ([FastAtanAsm.octant_wide], as [acos t] is up
-    to π/3 above 1/2), within 2^-60 ([fast_asin_pos0_correct] and the
-    others).
+    from that by [octant], or [octant0e] in [fast_acos_val0]
+    ([FastAtanAsm.octant_wide], as [acos t] is up to π/3 above 1/2),
+    within 2^-60, and within 2^-61 where [fast_acos_val0] takes the
+    angle from π/2 or π ([fast_asin_pos0_correct] and the others).
     [fast_asin_dir] and the others try stage 0, and the stage of
     [fast_asin_pos] and [fast_acos_val] where it returns [None]: at
     [acos 1], and where its rounding test fails; unlike [atan] and
@@ -584,6 +585,49 @@ assert (K : bpow radix2 (-61) = 8 * bpow radix2 (-64)) by (cbn [bpow radix_val r
 rewrite K. pose proof (bpow_gt_0 radix2 (-64)). nra.
 Qed.
 
+Local Lemma lit_err61 : B2R DyadicAtan.err61 = bpow radix2 (-61).
+Proof.
+lit_B2R. change (IZR 4503599627370496) with (bpow radix2 52). rewrite <- bpow_plus.
+reflexivity.
+Qed.
+
+(** [octant0e] is [octant] with [err61] where it takes the angle from
+    π/2 or π, and [err60] where it returns [rh + rl] normalized. *)
+Local Lemma octant0e_octant :
+  forall swap neg rh rl,
+  DyadicAtan.octant0e swap neg rh rl =
+  let '(h, l, e, _) := DyadicAtan.octant swap neg rh rl in
+  (h, l, e, if swap || neg then DyadicAtan.err61 else DyadicAtan.err60).
+Proof.
+intros swap neg rh rl.
+destruct swap, neg; cbv beta iota delta [DyadicAtan.octant0e DyadicAtan.octant orb].
+- destruct (DyadicAtan.pio2_add DyadicLog.half (mul DyadicLog.half rh) (mul DyadicLog.half rl)).
+  reflexivity.
+- destruct (DyadicAtan.pio2_add DyadicExp.one (opp rh) (opp rl)). reflexivity.
+- destruct (DyadicAtan.pio2_add DyadicExp.one (mul DyadicLog.neg_half rh)
+              (mul DyadicLog.neg_half rl)).
+  reflexivity.
+- destruct (Fast.normalize rh rl) as [[h l] k]. reflexivity.
+Qed.
+
+(** The [d] of [octant_wide] for [fast_acos_val0] where it takes the
+    angle from π/2 or π: [147/20 2^-64] absolutely, as [7 2^-64 V <=
+    147/20 2^-64] for [V <= 21/20] ([asin0_abs61]), and [d + 2^-100 <=
+    2^-61]. *)
+Local Lemma asin0_d61 :
+  bpow radix2 (-100) <= 147 / 20 * bpow radix2 (-64) <= bpow radix2 (-60) /\
+  147 / 20 * bpow radix2 (-64) + bpow radix2 (-100) <= bpow radix2 (-61).
+Proof. cbn [bpow radix_val radix2]. lra. Qed.
+
+Local Lemma asin0_abs61 :
+  forall a V, 0 <= V <= 21 / 20 ->
+  Rabs a <= 7 * bpow radix2 (-64) * V -> Rabs a <= 147 / 20 * bpow radix2 (-64).
+Proof.
+intros a V HV H.
+apply Rle_trans with (1 := H).
+pose proof (bpow_gt_0 radix2 (-64)). nra.
+Qed.
+
 (** The value [fast_asin_poly] approximates: [asin t] in [[2^-28, 4/5]]
     for [t <= 1/2] ([asin_atan_range]), and [acos t] in [[2^-28, 21/20]]
     above. [acos t = π/2 - asin t], [acos t < π/3 < 21/20] as [asin t >
@@ -622,7 +666,8 @@ Qed.
     [fast_asin_pos] and [fast_acos_val], from
     [FastAsinPoly.fast_asin_poly_correct] and [FastAtanAsm.octant_wide]:
     within [2^-60], relatively where [octant_wide] is relative (asin up
-    to 1/2 and acos above it of positive [x]), and absolutely elsewhere. *)
+    to 1/2 and acos above it of positive [x]), and absolutely elsewhere,
+    with [fast_acos_val0] within [2^-61] there ([octant0e]). *)
 Theorem fast_asin_pos0_correct :
   forall fma t h l e err,
   is_finite t = true -> bpow radix2 (-27) <= B2R t <= 1 ->
@@ -691,7 +736,8 @@ Proof.
 intros fma x h l e err Fx Hx H.
 destruct half_F as (Fhf & Ehf).
 destruct (fabs_facts x Fx) as (Ft & Et & _).
-destruct asin0_d as (Hd & H2d & Hd' & Hd'').
+destruct asin0_d as (Hd & H2d & _ & _).
+destruct asin0_d61 as (Hd61 & Hd61').
 pose proof (bpow_gt_0 radix2 (-28)) as P28.
 assert (K1020 : (-1020 <= -28)%Z) by lia.
 pose proof (bpow_le radix2 (-1020) (-28) K1020) as B1020.
@@ -709,6 +755,7 @@ destruct (Model.lt (fabs x) DyadicAtan.tiny_asin) eqn:Q2.
     cbv zeta in H.
     destruct (DyadicAtan.fast_asin_poly fma (fabs x)) as (ch, cl) eqn:Ep.
     cbv beta iota in H.
+    rewrite octant0e_octant in H.
     destruct (DyadicAtan.octant (Model.le (fabs x) DyadicLog.half) (Model.lt x zero) ch cl)
       as [[[h' l'] e'] err'] eqn:Ho.
     cbv beta iota in H.
@@ -723,15 +770,16 @@ destruct (Model.lt (fabs x) DyadicAtan.tiny_asin) eqn:Q2.
       rewrite Rle_bool_true in Hc by lra.
       destruct (asin0_lo (fabs x) Ft ltac:(lra)) as (HV1 & HV2).
       rewrite Et in Hc, HV1, HV2.
-      assert (Ha : Rabs (B2R ch + B2R cl - asin (Rabs (B2R x))) <= bpow radix2 (-61)).
-      { apply (asin0_abs _ (asin (Rabs (B2R x)))); [lra | exact Hc]. }
+      assert (Ha : Rabs (B2R ch + B2R cl - asin (Rabs (B2R x)))
+                   <= 147 / 20 * bpow radix2 (-64)).
+      { apply (asin0_abs61 _ (asin (Rabs (B2R x)))); [lra | exact Hc]. }
       destruct (octant_wide true (Model.lt x zero) ch cl (asin (Rabs (B2R x))) h' l' e' err'
-                  (bpow radix2 (-61)) Fch Fcl Ech ltac:(lra) Hd' Ha Ho)
+                  (147 / 20 * bpow radix2 (-64)) Fch Fcl Ech ltac:(lra) Hd61 Ha Ho)
         as (Fh & Fl & Eh & He & Hb).
       split; [exact Fh | split; [exact Fl | split; [exact Eh | split; [lia |]]]].
-      exists 60%Z. split; [lia | split; [exact lit_err60 |]].
+      exists 61%Z. split; [lia | split; [exact lit_err61 |]].
       cbv beta iota in Hb.
-      apply Rle_trans with (2 := Hd'').
+      apply Rle_trans with (2 := Hd61').
       destruct (Model.lt x zero) eqn:N.
       -- specialize (N1 eq_refl).
          rewrite (Rabs_left1 (B2R x)), asin_opp in Hb by exact N1.
@@ -749,17 +797,18 @@ destruct (Model.lt (fabs x) DyadicAtan.tiny_asin) eqn:Q2.
       rewrite Et in Hc, HV1, HV2.
       destruct (Model.lt x zero) eqn:N.
       -- specialize (N1 eq_refl).
-         assert (Ha : Rabs (B2R ch + B2R cl - acos (Rabs (B2R x))) <= bpow radix2 (-61)).
-         { apply (asin0_abs _ (acos (Rabs (B2R x)))); [lra | exact Hc]. }
+         assert (Ha : Rabs (B2R ch + B2R cl - acos (Rabs (B2R x)))
+                      <= 147 / 20 * bpow radix2 (-64)).
+         { apply (asin0_abs61 _ (acos (Rabs (B2R x)))); [lra | exact Hc]. }
          destruct (octant_wide false true ch cl (acos (Rabs (B2R x))) h' l' e' err'
-                     (bpow radix2 (-61)) Fch Fcl Ech ltac:(lra) Hd' Ha Ho)
+                     (147 / 20 * bpow radix2 (-64)) Fch Fcl Ech ltac:(lra) Hd61 Ha Ho)
            as (Fh & Fl & Eh & He & Hb).
          split; [exact Fh | split; [exact Fl | split; [exact Eh | split; [lia |]]]].
-         exists 60%Z. split; [lia | split; [exact lit_err60 |]].
+         exists 61%Z. split; [lia | split; [exact lit_err61 |]].
          cbv beta iota in Hb.
          rewrite (Rabs_left1 (B2R x)), acos_opp in Hb by exact N1.
          replace (PI - (PI - acos (B2R x))) with (acos (B2R x)) in Hb by ring.
-         apply Rle_trans with (1 := Hb). exact Hd''.
+         apply Rle_trans with (1 := Hb). exact Hd61'.
       -- specialize (N2 eq_refl).
          rewrite (Rabs_pos_eq (B2R x)) in Hc, HV1, HV2 by exact N2.
          assert (Hv : bpow radix2 (-1020) <= acos (B2R x)) by lra.

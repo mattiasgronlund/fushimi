@@ -132,7 +132,8 @@
 // from `fast_asin_poly`, by the reduction of CORE-MATH's `asin` and `acos` [CORE-MATH] with a
 // table of our own (`ASIN_TABLE` of `src/dyadic/atan/asin_table.rs`), within 7 2^-64 of it
 // relatively. It takes the angle from that by `octant`, as the second stage does, and gives its
-// test 2^-60 (`ERR60`) there, and 2^-70 on its other arms.
+// test 2^-60 (`ERR60`) there, but 2^-61 (`ERR61`) where acos takes the angle from π/2 or π
+// (`octant0e`), and 2^-70 on its other arms.
 // `rocq/theories/FastAtanCore.v` bounds the error of `fast_atan_core`, from
 // `rocq/theories/FastAtanTables.v` for the table and the constants,
 // `rocq/theories/FastAtanPoly.v` for the polynomial and `rocq/theories/FastAtanIdent.v` for
@@ -1067,6 +1068,11 @@ fn fast_atan2_pos1<const FMA: bool>(
 // `fast_asin_poly`, with slack over the 7 2^-64 relative bound of `fast_asin_poly`.
 const ERR60: f64 = f64::EPSILON / 256.0;
 
+// 2^-61: the same bound where stage 0 of acos takes the angle from π/2 or π (acos x for |x| up
+// to 1/2, or at x < 0), with slack over the d + 2^-100 that `octant` keeps there of the bound d
+// of `fast_asin_poly`, 7 2^-64 times an angle of at most 21/20.
+const ERR61: f64 = f64::EPSILON / 512.0;
+
 // √u in double-double for u in [2^-52, 1], as `dd_sqrt` at al = 0 [Dekker] without its `+ al`
 // and its Fast2Sum: s = RN(√u), and the correction c = RN((u - s^2) / (2 s)), with u - s^2 =
 // (u - p) - pe exact, as in `dd_sqrt`: p + pe = s^2 exactly, u - p is exact by Sterbenz's lemma,
@@ -1138,11 +1144,56 @@ fn fast_asin_poly<const FMA: bool>(t: f64) -> (f64, f64) {
     fast_two_sum(rh, rl)
 }
 
+// `octant` for stage 0 of acos, with err = `ERR60` in the arm that returns r itself and `ERR61`
+// in the arms that take the angle from π/2 or π, in place of `ERR70`: a constant per arm, so that
+// no select of err is left after the arms. (h, l, e) are `octant`'s. `rocq/theories/FastAsin.v`
+// proves the bounds of stage 0 of acos with it (`fast_acos_val0_correct`).
+// With `ERR61` in those arms, stage 0 declined about 30% fewer calls of acos, which the second
+// stage takes, on the sets of `stage0_pass_rates` (row 184, at ca58fa71). In a crate that links
+// `cr`, built for haswell, acos took 0.80 to 1.23 fewer instructions per call than with `octant`
+// and `ERR60` on x uniform in [-1, 1) and on x of random sign with |x| log-uniform in
+// [2^-30, 1), and `Interval::acos` of a point 1.60 and 1.72 fewer on
+// those and 0.97 fewer on 1 - 2^-8 < |x| <= 1, with as many conditional branches or fewer, and no
+// more instructions on any set counted. Built for x86-64, the copy without FMA took 1.27 to 1.91
+// fewer on the first two sets (`Interval::acos` 1.54 to 2.60 on all three), and the copy with FMA
+// 0.52 to 0.95 fewer (0.77 to 1.25), but 1.00 more on |x| < 2^-27, where stage 0 takes acos x
+// as π/2 - x (`Interval::acos` 2.00 more), as LLVM no longer copies the first test of the
+// rounding into the arms at |x| < 2^-27 and at x = -1, which jump to it instead: 0.98 more on |x|
+// log-uniform over every exponent below 0, and 0.83 more to nearest on six hard-to-round
+// arguments, five of them below 2^-49. In that copy, `Interval::acos` of a point on the
+// log-uniform set in [2^-30, 1) also took 0.09 more mispredicted branches per call, with 1.05
+// fewer instructions (cachegrind chase=no, 2026-11-30, against 10d9a80e with `stage0_sqrt`).
+#[inline(always)]
+fn octant0e(swap: bool, neg: bool, rh: f64, rl: f64) -> (f64, f64, i64, f64) {
+    match (swap, neg) {
+        (false, false) => {
+            let (h, l, k) = normalize(rh, rl);
+            (h, l, k, ERR60)
+        }
+        // π - r = 2 (π/2 - r / 2), in [2π/3, π].
+        (false, true) => {
+            let (h, l) = pio2_add(1.0, -0.5 * rh, -0.5 * rl);
+            (h, l, 1, ERR61)
+        }
+        // π/2 - r, in [π/6, π/2].
+        (true, false) => {
+            let (h, l) = pio2_add(1.0, -rh, -rl);
+            (h, l, 0, ERR61)
+        }
+        // π/2 + r = 2 (π/4 + r / 2), in [π/2, π/2 + 4/5].
+        (true, true) => {
+            let (h, l) = pio2_add(0.5, 0.5 * rh, 0.5 * rl);
+            (h, l, 1, ERR61)
+        }
+    }
+}
+
 // Stage 0 of `fast_asin_pos` and `fast_acos_val`, which the fast paths of asin and acos try in
 // place of a first stage: the same, from `fast_asin_poly`, which takes acos above 1/2 in place of
-// `ASIN_S`, with err = `ERR60` where it is taken, and never `None` but at acos 1. Above 1/2,
-// acos t < π/3 is beyond the 4/5 that `octant` takes otherwise, which `octant_wide` in
-// `rocq/theories/FastAtanAsm.v` covers in every arm.
+// `ASIN_S`, with err = `ERR60` where it is taken, but `ERR61` where acos takes the angle from
+// π/2 or π (`octant0e`), and never `None` but at acos 1. Above 1/2, acos t < π/3 is beyond the
+// 4/5 that `octant` takes otherwise, which `octant_wide` in `rocq/theories/FastAtanAsm.v` covers
+// in every arm.
 // `rocq/theories/FastAsin.v` proves them as those (`fast_asin_pos0_correct`,
 // `fast_acos_val0_correct`, `fast_asin_pos0_fma` and `fast_acos_val0_fma`).
 #[cfg_attr(fushimi_kernel_dispatch, inline(always))]
@@ -1176,8 +1227,7 @@ fn fast_acos_val0<const FMA: bool>(x: f64) -> Option<(f64, f64, i64, f64)> {
     }
     let t = x.abs();
     let (ch, cl) = fast_asin_poly::<FMA>(t);
-    let (h, l, e, _) = octant(t <= 0.5, x < 0.0, ch, cl);
-    Some((h, l, e, ERR60))
+    Some(octant0e(t <= 0.5, x < 0.0, ch, cl))
 }
 
 #[cfg(test)]
