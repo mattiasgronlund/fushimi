@@ -2,6 +2,9 @@
 
 ## Must pass before every commit (mirrors .github/workflows/ci-x86-64.yml)
 CI runs with RUSTFLAGS="-Ctarget-cpu=haswell -Dwarnings", so warnings are errors.
+`tools/gate.sh <worktree>` runs all of these but the repeat with new feature flags, and the
+steps of CI that its header names, several at once, and prints one table of PASS, FAIL and
+SKIP, with the tail of each failing step's log (`tools/gate.sh --help`).
 - cargo fmt -- --check
 - cargo clippy --all-targets
 - cargo test --release

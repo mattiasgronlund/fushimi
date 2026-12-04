@@ -40,6 +40,11 @@ jobs:
       # it, write the new tag and the Digest that
       # `docker buildx imagetools inspect rocq/rocq-prover:<tag>` prints,
       # here and in the Docker command of rocq/README.md, "Building".
+      # tools/gate.sh holds a copy of the image, with its digest, and of the
+      # apt and opam packages below, in its constants ROCQ_CI_IMAGE,
+      # ROCQ_CI_APT and ROCQ_CI_OPAM, so a change to the image or to a
+      # package is made here, in that Docker command and in tools/gate.sh
+      # together.
       # The container runs as root, as apt needs to install MPFR and Boost,
       # which Gappa builds against, and root can write the compiled proofs
       # next to the sources in the checkout. OPAMROOT names the opam root of
