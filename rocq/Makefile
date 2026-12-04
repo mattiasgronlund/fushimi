@@ -17,8 +17,11 @@ SHELL := bash
 .SHELLFLAGS := -euo pipefail -c
 
 # The axioms that the theorems may depend on: those of the real numbers in
-# Stdlib, and excluded middle, which Flocq uses. Any other axiom, such as a
-# proof left `Admitted`, fails the build.
+# Stdlib, and excluded middle, which Flocq uses. `assumptions` fails unless
+# these are exactly what `Print Assumptions` reports for the theorems that
+# Assumptions.v checks: any other axiom, such as a proof left `Admitted`,
+# fails the build, and so does anything else that it reports, such as a
+# fixpoint under `Unset Guard Checking`.
 AXIOMS := \
 	ClassicalDedekindReals.sig_forall_dec \
 	ClassicalDedekindReals.sig_not_dec \
@@ -33,26 +36,51 @@ proofs: RocqMakefile
 RocqMakefile: _CoqProject
 	rocq makefile -f _CoqProject -o RocqMakefile
 
-# `Print Assumptions` prints each axiom as `name : type`, with the type
-# possibly continued on indented lines. This reads them from what Rocq
-# prints on its standard output only, so it does not check the axioms that
-# a `Print Assumptions` under `Redirect` writes to a file. For `examples`,
-# Rocq also writes in Assumptions.glob the names of the theorems that
-# Assumptions.v prints, and Assumptions.v writes the output of two
-# `Search`es in MpfrSearch.out and MpfrSearchValid.out.
+# Assumptions.v names the theorems that it checks in one tuple, `printed`,
+# and prints the assumptions of that tuple, which are those of all its
+# theorems together. This is much faster than one `Print Assumptions` for
+# each theorem, but what Rocq prints no longer shows which theorem makes
+# which assumption, and a `Print Assumptions` of each theorem on its own
+# finds those that make one. Rocq 9.1 prints `Axioms:`, then each axiom,
+# such as a proof left `Admitted`, as `name :` and its type, on that line,
+# on lines that start with a space, or both. It starts each other kind of
+# assumption at the start of a line too, such as `loopf is assumed to be
+# guarded.` for a fixpoint under `Unset Guard Checking`, or the like under
+# `Unset Positivity Checking`, `Unset Universe Checking` or `Set
+# Definitional UIP`. Assumptions.out lists the first word of each line of
+# Rocq's standard output that does not start with a space, other than
+# `Axioms:`, and `assumptions` fails unless it lists each axiom of AXIOMS
+# once and nothing else. So it fails on any other assumption that Rocq
+# prints, whatever its kind, on an axiom of AXIOMS that the theorems no
+# longer use, and on any other line that Assumptions.v prints without a
+# space at its start, other than `Axioms:`. This reads only the standard
+# output, so it does not check what a `Print Assumptions` under `Redirect`
+# writes to a file. For `examples`, Rocq also writes in Assumptions.glob
+# the names of the theorems in `printed`, and Assumptions.v writes the
+# output of two `Search`es in MpfrSearch.out and MpfrSearchValid.out.
 assumptions: proofs
 	rm -f Assumptions.glob MpfrSearch.out MpfrSearchValid.out
 	rocq compile $(COQEXTRAFLAGS) -output-directory . -R theories Fushimi \
 		-dump-glob Assumptions.glob Assumptions.v \
-		| sed -n 's/^\([^ ]*\) :.*/\1/p' | LC_ALL=C sort -u > Assumptions.out
-	printf '%s\n' $(AXIOMS) | LC_ALL=C sort | diff -u - Assumptions.out
+		| awk '/^[^ ]/ && $$0 != "Axioms:" { print $$1 }' | LC_ALL=C sort > Assumptions.out
+	printf '%s\n' $(AXIOMS) | LC_ALL=C sort | diff -u - Assumptions.out || { \
+		echo 'Assumptions.out (+) must list each axiom of AXIOMS (-) once and' \
+			'nothing else. It lists the first word of each line that compiling' \
+			'Assumptions.v printed without a space at its start, other than' \
+			'`Axioms:`, so a word marked + starts an assumption outside AXIOMS,' \
+			'such as a proof left `Admitted` or a fixpoint under `Unset Guard' \
+			'Checking`, or other output of Assumptions.v, and a name marked - is' \
+			'no longer printed under that name, as when the theorems no longer' \
+			'use it. Run the `rocq compile` above without its pipe to see the' \
+			'whole lines.' >&2; \
+		exit 1; }
 
 # IN_GLOB prints each name on its input whose last part, after its last `.`,
 # is the <name> of an R line of Assumptions.glob, for `examples`. Rocq writes
 # a line `R<start>:<end> <library> <module> <name> <kind>` there for each
 # file that a `Require` of Assumptions.v names, with `<>` for <module> and
 # <name>, and for each reference of Assumptions.v to a constant, a type or a
-# constructor, such as the theorem that a `Print Assumptions` prints, with
+# constructor, such as a theorem that the tuple `printed` names, with
 # the last part of its full name as <name>, whatever name Assumptions.v
 # uses. A reference to a module or a section, such as one that `Import`
 # makes, gets a line with `<>` for <name>, and the `Valid` of `inside Valid`
@@ -96,12 +124,19 @@ STRIP := awk '{ \
 # MpfrExamples.out lists the names in MpfrSearch.out that IN_GLOB keeps, and
 # those in MpfrSearchValid.out, from Valid.v, other than the induction
 # principles of `made` and `dmade`, whose names end in `_ind` or `_sind`.
-# IN_GLOB takes the theorems that Assumptions.v prints from the R lines of
-# Assumptions.glob that have a name. Rocq writes one for each
-# `Print Assumptions`, whatever form it takes, such as a qualified name, a
-# notation, an abbreviation, a name on the next line, or two on one line. A
-# comment makes no R line, so a `Print Assumptions` in a comment does not
-# count.
+# IN_GLOB takes the theorems that Assumptions.v prints, those that its tuple
+# `printed` names, from the R lines of Assumptions.glob that have a name.
+# Rocq writes one for each reference in `printed`, whatever form it takes.
+# For the theorem's own name, whether qualified, on the next line or one of
+# two on one line, its <name> is the last part of the theorem's full name,
+# but for an abbreviation (`Notation short := theorem.`) or a notation it
+# is that of the abbreviation or of the notation, so `printed` refers to
+# each theorem by its own name. A comment makes no R line, so a name in a
+# comment in `printed` does not count. `printed` itself gets an R line, from
+# `Print Assumptions printed`, and so does the notation of the tuple,
+# `( x , y , .. , z )`. No name in MpfrSearch.out has either <name> as its
+# last part: that of the notation is not an identifier, and the `Search`es
+# run before `printed` is defined (see Assumptions.v).
 # For each theorem, `Search` prints the shortest name that refers to it in
 # Assumptions.v, such as `MonoInc.mono_inc_correct` for one of a file that
 # Assumptions.v does not import, and Rocq 9.1 has no option
@@ -125,8 +160,8 @@ examples: assumptions
 		echo "$$f" 'is missing or empty. Compiling Assumptions.v writes it, so the' \
 			'usual causes are `examples` run without `assumptions`, which compiles' \
 			'Assumptions.v, or, for MpfrSearch.out and MpfrSearchValid.out, which' \
-			'a `Redirect` at the end of Assumptions.v writes, a removed `Redirect`' \
-			'or a `Search` that finds nothing.' >&2; \
+			'a `Redirect` above the tuple `printed` of Assumptions.v writes, a' \
+			'removed `Redirect` or a `Search` that finds nothing.' >&2; \
 		exit 1; }; done
 	{ sed -n 's/^\([^ :]*\):.*/\1/p' MpfrSearch.out | $(IN_GLOB); \
 		sed -n 's/^\([^ :]*\):.*/\1/p' MpfrSearchValid.out | grep -v -e '_ind$$' -e '_sind$$'; } \

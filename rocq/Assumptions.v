@@ -1,12 +1,25 @@
 (** The axioms that the theorems depend on. [make] fails if this prints
     any axiom that is not listed in [AXIOMS] in the [Makefile].
 
+    The theorems are named in one tuple, [printed] below, and one
+    [Print Assumptions] prints the axioms of that tuple, which are those
+    of all its theorems together, so a theorem printed here is one that
+    [printed] names. This is much faster than one [Print Assumptions] for
+    each theorem, but does not show which theorem uses which axiom. An
+    axiom that is not in [AXIOMS], such as a proof left [Admitted], is
+    still printed under its own name, and a [Print Assumptions] of each
+    theorem on its own finds those that use it.
+
     The [Example]s of [MpfrExamples.v] are not printed: each one applies a
     theorem printed here, or a constructor of [made] or [dmade], of which
     [made_valid] is printed here, to [ideal emin emax] and to proofs that
     the tactic [mpfr_example] builds from [range_ok] and [ideal_mpfr_ok],
-    which is printed here too. At the end, two [Search]es write the names
-    from which [make] takes those that must have an [Example] there.
+    which is printed here too. Before [printed], two [Search]es write the
+    names from which [make] takes those that must have an [Example] there.
+    They come first because the type of [printed] is made of those of its
+    theorems, many of which quantify over an MPFR, and [Search] finds such
+    a quantifier anywhere in a type: after [printed], the first [Search]
+    would find it too, and [make] would ask for an [Example] of it.
 
     The files about the limbs of [Nat] and the dyadic kernel, from
     [Limbs.v] to [DyDriver.v], and those about the kernel's constants and
@@ -27,7 +40,7 @@
     [DyPointDec.v], are required
     without being imported, as
     some of their names, such as [add_correct], are those of other
-    theorems printed here, and their theorems are printed by qualified
+    theorems printed here, and [printed] names their theorems by qualified
     name. None of them quantifies over an MPFR. The files about the cap
     of Ziv's strategy, [KahanMcDonald.v], [DyTrigPos.v], [SideTight.v],
     [SideTheorems.v] and [DyPointSide.v], and those about the exact
@@ -38,7 +51,7 @@
     [NatToDec.v], and [RatOrd.v], about [impl Ord for Rat].
     [exp_not_quadratic] of [ExpQuadratic.v] is a definition, a premise of
     the four theorems for [sinh], [cosh], [asinh] and [acosh] and of their
-    forms with a driver, so the lines below do not print it. *)
+    forms with a driver, so [printed] does not name it. *)
 
 From Fushimi Require Import Encoding AddRu SubRu TwoProduct MulRu DivRu SqrtRdRu AddOdd
   EmulatedFma MulAddRuSlow MulAddRu Integer IntegerDec RoundTiesEven Trunc Round Sign Abs MaxMin
@@ -84,1160 +97,1173 @@ From Fushimi Require ExpQuadratic PowFactor ExpIrrational CosNiven CosIrrational
 From Fushimi Require FormatCut FormatLead.
 From Fushimi Require NatDigits NatFromDec NatDivTen19 NatToDec RatOrd.
 
-Print Assumptions add1_ru_fast_correct.
-Print Assumptions add_ru_correct.
-Print Assumptions sub1_ru_correct.
-Print Assumptions sub_ru_correct.
-Print Assumptions two_prod_err_correct.
-Print Assumptions mul1_ru_fast_correct.
-Print Assumptions mul1_ru_slow_correct.
-Print Assumptions mul1_ru_tiny_correct.
-Print Assumptions mul_ru_impl_correct.
-Print Assumptions mul_ru_correct.
-Print Assumptions div1_ru_fast_correct.
-Print Assumptions div1_ru_slow_correct.
-Print Assumptions div_ru_impl_correct.
-Print Assumptions div_ru_correct.
-Print Assumptions sqrt1_rd_impl_correct.
-Print Assumptions sqrt1_ru_impl_correct.
-Print Assumptions sqrt1_rd_correct.
-Print Assumptions sqrt1_ru_correct.
-Print Assumptions sqrt_rd_ru_correct.
-Print Assumptions add_odd_correct.
-Print Assumptions mul_add1_rn_emulated_correct.
-Print Assumptions mul_add1_ru_fast_correct.
-Print Assumptions mul_add1_ru_slow_correct.
-Print Assumptions mul_add_ru_impl_correct.
-Print Assumptions mul_add_ru_correct.
-Print Assumptions step_up_no_wrap.
-Print Assumptions step_up_if_no_wrap.
-Print Assumptions floor_correct.
-Print Assumptions dec_floor_correct.
-Print Assumptions ceil_correct.
-Print Assumptions dec_ceil_correct.
-Print Assumptions round_ties_even1_correct.
-Print Assumptions round_correct.
-Print Assumptions dec_round_correct.
-Print Assumptions round_ties_even_correct.
-Print Assumptions dec_round_ties_even_correct.
-Print Assumptions trunc_correct.
-Print Assumptions dec_trunc_correct.
-Print Assumptions sign_correct.
-Print Assumptions dec_sign_correct.
-Print Assumptions classify_defined.
-Print Assumptions abs_correct.
-Print Assumptions dec_abs_correct.
-Print Assumptions max_correct.
-Print Assumptions min_correct.
-Print Assumptions dec_max_correct.
-Print Assumptions dec_min_correct.
-Print Assumptions set_dec_correct.
-Print Assumptions neg_correct.
-Print Assumptions dec_neg_correct.
-Print Assumptions add_correct.
-Print Assumptions sub_correct.
-Print Assumptions dec_add_correct.
-Print Assumptions dec_sub_correct.
-Print Assumptions mul_correct.
-Print Assumptions dec_mul_correct.
-Print Assumptions mul_add_correct.
-Print Assumptions dec_mul_add_correct.
-Print Assumptions sqrt_correct.
-Print Assumptions dec_sqrt_correct.
-Print Assumptions sqrt_wasm32_eq.
-Print Assumptions dec_sqrt_wasm32_eq.
-Print Assumptions sqr_correct.
-Print Assumptions dec_sqr_correct.
-Print Assumptions recip_correct.
-Print Assumptions dec_recip_correct.
-Print Assumptions div_correct.
-Print Assumptions dec_div_correct.
-Print Assumptions mul_rev_one_component.
-Print Assumptions mul_rev_to_pair_correct.
-Print Assumptions dec_mul_rev_to_pair_correct.
-Print Assumptions cancel_result_empty.
-Print Assumptions cancel_result_hull.
-Print Assumptions cancel_minus_correct.
-Print Assumptions cancel_plus_correct.
-Print Assumptions dec_cancel_minus_correct.
-Print Assumptions dec_cancel_plus_correct.
-Print Assumptions mpfr_fn_round.
-Print Assumptions asinh_correct.
-Print Assumptions dec_asinh_correct.
-Print Assumptions atan_correct.
-Print Assumptions dec_atan_correct.
-Print Assumptions exp_correct.
-Print Assumptions dec_exp_correct.
-Print Assumptions exp10_correct.
-Print Assumptions dec_exp10_correct.
-Print Assumptions exp2_correct.
-Print Assumptions dec_exp2_correct.
-Print Assumptions sinh_correct.
-Print Assumptions dec_sinh_correct.
-Print Assumptions tanh_correct.
-Print Assumptions dec_tanh_correct.
-Print Assumptions ln_correct.
-Print Assumptions dec_ln_correct.
-Print Assumptions log10_correct.
-Print Assumptions dec_log10_correct.
-Print Assumptions log2_correct.
-Print Assumptions dec_log2_correct.
-Print Assumptions asin_correct.
-Print Assumptions dec_asin_correct.
-Print Assumptions acosh_correct.
-Print Assumptions dec_acosh_correct.
-Print Assumptions acos_correct.
-Print Assumptions dec_acos_correct.
-Print Assumptions atanh_correct.
-Print Assumptions dec_atanh_correct.
-Print Assumptions cosh_correct.
-Print Assumptions dec_cosh_correct.
-Print Assumptions PI_bounds.
-Print Assumptions pi_irrational.
-Print Assumptions quadrant_correct.
-Print Assumptions quadrants_correct.
-Print Assumptions floors_exact_ok.
-Print Assumptions trig_wide.
-Print Assumptions cos_encloses.
-Print Assumptions cos_correct.
-Print Assumptions dec_cos_correct.
-Print Assumptions sin_encloses.
-Print Assumptions sin_correct.
-Print Assumptions dec_sin_correct.
-Print Assumptions tan_encloses.
-Print Assumptions tan_correct.
-Print Assumptions dec_tan_correct.
-Print Assumptions image2_set_prod.
-Print Assumptions continue_in2_set_prod.
-Print Assumptions p2_set_prod.
-Print Assumptions strongest2_set_prod.
-Print Assumptions image2_set_all.
-Print Assumptions p2_set_all.
-Print Assumptions strongest2_set_all.
-Print Assumptions elem2_set_dec_correct.
-Print Assumptions elem_dec2_impl_correct.
-Print Assumptions elem_set_dec_correct.
-Print Assumptions set_dec_correct3.
-Print Assumptions pow_correct.
-Print Assumptions dec_pow_correct.
-Print Assumptions powi_correct.
-Print Assumptions dec_powi_correct.
-Print Assumptions Ratan2_range.
-Print Assumptions Ratan2_polar.
-Print Assumptions Ratan2_polar_unique.
-Print Assumptions PI_up.
-Print Assumptions PI_dn.
-Print Assumptions FRAC_PI_2_up.
-Print Assumptions FRAC_PI_2_dn.
-Print Assumptions atan2_correct.
-Print Assumptions dec_atan2_correct.
-Print Assumptions Rcbrt_continuous.
-Print Assumptions cbrt_correct.
-Print Assumptions dec_cbrt_correct.
-Print Assumptions Rhypot_continuous.
-Print Assumptions hypot_correct.
-Print Assumptions dec_hypot_correct.
-Print Assumptions scale_correct.
-Print Assumptions rational_to_f64_correct.
-Print Assumptions number_to_f64_correct.
-Print Assumptions number_neg_correct.
-Print Assumptions ninterval_ok_set.
-Print Assumptions bounds_tightest.
-Print Assumptions try_from_ninterval_exact_correct.
-Print Assumptions dn_new_ok.
-Print Assumptions dn_NAI_ok.
-Print Assumptions dn_set_dec_ok.
-Print Assumptions dn_decorated_ok.
-Print Assumptions from_dec_ninterval_correct.
-Print Assumptions from_ninterval_correct.
-Print Assumptions from_ninterval_new.
-Print Assumptions format_fixed_correct.
-Print Assumptions format_sci_correct.
-Print Assumptions FormatCut.format_cut_correct.
-Print Assumptions FormatLead.floor_log10_pow2.
-Print Assumptions FormatLead.format_ge_pow10_correct.
-Print Assumptions FormatLead.format_lead_correct.
-Print Assumptions format_hex_exact_correct.
-Print Assumptions format_hex_bin_correct.
-Print Assumptions format_hex_digits_correct.
-Print Assumptions Limbs.bit_len_correct.
-Print Assumptions Limbs.cmp_correct.
-Print Assumptions Limbs.add_assign_correct.
-Print Assumptions Limbs.sub_assign_correct.
-Print Assumptions Limbs.mul_add_limb_correct.
-Print Assumptions Limbs.mul_into_correct.
-Print Assumptions Limbs.shl_into_correct.
-Print Assumptions Limbs.shr_into_correct.
-Print Assumptions Limbs.div_rem_limb_correct.
-Print Assumptions KnuthStep.knuth_step_correct.
-Print Assumptions Knuth.div_rem_knuth_correct.
-Print Assumptions Knuth.div_rem_correct.
-Print Assumptions Knuth.div_rem_zero.
-Print Assumptions NatOps.to_limbs_correct.
-Print Assumptions NatOps.to_limbs_val.
-Print Assumptions NatOps.from_limbs_correct.
-Print Assumptions NatOps.mul_z_correct.
-Print Assumptions NatOps.shl_z_correct.
-Print Assumptions NatOps.shr_z_correct.
-Print Assumptions NatOps.nat_shr_correct.
-Print Assumptions NatOps.div_rem_z_correct.
-Print Assumptions NatOps.div_rem_z_zero.
-Print Assumptions NatOps.bits_z_correct.
-Print Assumptions NatOps.is_zero_z_correct.
-Print Assumptions NatOps.low_u128_z_correct.
-Print Assumptions NatOps.pow5_z_correct.
-Print Assumptions NatOps.add_z_correct.
-Print Assumptions NatOps.from_u64_z_correct.
-Print Assumptions NatOps.cmp_z_correct.
-Print Assumptions NatOps.nat_sub_correct.
-Print Assumptions NatOps.sub_z_correct.
-Print Assumptions NatOps.sub_z_lt.
-Print Assumptions NatDigits.from_hex_correct.
-Print Assumptions NatFromDec.from_dec_correct.
-Print Assumptions NatDivTen19.div_ten19_correct.
-Print Assumptions NatToDec.div_rem_ten19_correct.
-Print Assumptions NatToDec.to_dec_correct.
-Print Assumptions RatOrd.log2_5_bounds_correct.
-Print Assumptions RatOrd.rat_cmp_correct.
-Print Assumptions DyRound.dround_width.
-Print Assumptions DyRound.encl_round_width.
-Print Assumptions DyRound.round_correct.
-Print Assumptions DyRound.is_zero_correct.
-Print Assumptions DyRound.neg_correct.
-Print Assumptions DyRound.shl_correct.
-Print Assumptions DyRound.cmp_abs_correct.
-Print Assumptions DyRound.cmp_correct.
-Print Assumptions DyRound.dmin_correct.
-Print Assumptions DyRound.dmax_correct.
-Print Assumptions DyConv.from_f64_correct.
-Print Assumptions DyConv.to_f64_correct.
-Print Assumptions DyIsqrt.isqrt_correct.
-Print Assumptions DyOps.add_correct.
-Print Assumptions DyOps.sub_correct.
-Print Assumptions DyOps.mul_correct.
-Print Assumptions DyOps.mul_u64_correct.
-Print Assumptions DyOps.div_u64_correct.
-Print Assumptions DyOps.div_u64_zero.
-Print Assumptions DyOps.div_correct.
-Print Assumptions DyOps.div_zero.
-Print Assumptions DyOps.sqrt_correct.
-Print Assumptions DyOps.sqrt_neg.
-Print Assumptions DyDriver.encl_point_correct.
-Print Assumptions DyDriver.encl_neg_correct.
-Print Assumptions DyDriver.encl_add_correct.
-Print Assumptions DyDriver.encl_sub_correct.
-Print Assumptions DyDriver.encl_mul_correct.
-Print Assumptions DyDriver.encl_div_correct.
-Print Assumptions DyDriver.encl_div_zero.
-Print Assumptions DyDriver.encl_sqrt_correct.
-Print Assumptions DyDriver.encl_sqrt_neg.
-Print Assumptions DyDriver.encl_mul_u64_correct.
-Print Assumptions DyDriver.encl_div_u64_correct.
-Print Assumptions DyDriver.encl_shl_correct.
-Print Assumptions DyDriver.encl_add_width.
-Print Assumptions DyDriver.encl_sub_width.
-Print Assumptions DyDriver.ziv_strict_correct.
-Print Assumptions DyDriver.ziv_strict_ziv.
-Print Assumptions DyDriver.ziv_side.
-Print Assumptions DyDriver.ziv_at_passes.
-Print Assumptions DyConst.ln2_correct.
-Print Assumptions DyConst.ln10_correct.
-Print Assumptions DyConstPi.pi_correct.
-Print Assumptions FastRound.two_prod_err_fma_eq.
-Print Assumptions FastRound.round_dir_correct.
-Print Assumptions FastRound.round_near_correct.
-Print Assumptions FastExpTables.t1_correct.
-Print Assumptions FastExpTables.t2_correct.
-Print Assumptions FastExpTables.c1_exact.
-Print Assumptions FastExpTables.c12_correct.
-Print Assumptions FastExpTables.inv_correct.
-Print Assumptions FastExpTables.p3_correct.
-Print Assumptions FastExpTables.p4_correct.
-Print Assumptions FastExpTables.ln2_dd_correct.
-Print Assumptions FastExpTables.ln10_dd_correct.
-Print Assumptions FastExpReduce.fast_exp_reduce.
-Print Assumptions FastExpCore.fast_exp_correct.
-Print Assumptions FastExpCore.fast_exp_fma.
-Print Assumptions FastExp.fast_exp_dir_correct.
-Print Assumptions FastExp.fast_exp_near_correct.
-Print Assumptions FastExp.fast_exp_dir_fma.
-Print Assumptions FastExp.fast_exp_near_fma.
-Print Assumptions FastExp.fast_exp2_dir_correct.
-Print Assumptions FastExp.fast_exp2_near_correct.
-Print Assumptions FastExp.fast_exp2_dir_fma.
-Print Assumptions FastExp.fast_exp2_near_fma.
-Print Assumptions FastExp.fast_exp10_dir_correct.
-Print Assumptions FastExp.fast_exp10_near_correct.
-Print Assumptions FastExp.fast_exp10_dir_fma.
-Print Assumptions FastExp.fast_exp10_near_fma.
-Print Assumptions FastRoundErr.two_sum_correct.
-Print Assumptions FastRoundErr.normalize_correct.
-Print Assumptions FastRoundErr.round_dir_err_correct.
-Print Assumptions FastRoundErr.round_near_err_correct.
-Print Assumptions FastRoundSub.round_dir_sub_correct.
-Print Assumptions FastRoundSub.round_near_sub_correct.
-Print Assumptions FastRoundWide.round_dir_wide_correct.
-Print Assumptions FastRoundWide.round_near_wide_correct.
-Print Assumptions FastRoundWide.round_dir_err_wide_correct.
-Print Assumptions FastRoundWide.round_near_err_wide_correct.
-Print Assumptions FastRoundWide.round_dir_err_normal_correct.
-Print Assumptions FastRoundWide.round_near_err_normal_correct.
-Print Assumptions FastRoundWideErr.round_dir_sub_err_correct.
-Print Assumptions FastRoundWideErr.round_near_sub_err_correct.
-Print Assumptions FastRoundWideErr.round_dir_wide_err_correct.
-Print Assumptions FastRoundWideErr.round_near_wide_err_correct.
-Print Assumptions FastExpEdge.fast_exp_edge_in.
-Print Assumptions FastExpEdge.fast_exp_edge_correct.
-Print Assumptions FastExpEdge.fast_exp_edge_fma.
-Print Assumptions FastExpByEdge.fe_by_edge_correct.
-Print Assumptions FastExpByEdge.fe_by_edge_fma.
-Print Assumptions FastDiv.dd_div_correct.
-Print Assumptions FastDiv.dd_div_fma.
-Print Assumptions FastHypPoly.sinh_poly_correct.
-Print Assumptions FastCoshPoly.cosh_poly_correct.
-Print Assumptions FastHypPoly.sinh_poly_fma.
-Print Assumptions FastCoshPoly.cosh_poly_fma.
-Print Assumptions FastHypPos.fast_sinh_pos_correct.
-Print Assumptions FastCoshPos.fast_cosh_pos_correct.
-Print Assumptions FastHypPos.fast_sinh_pos_fma.
-Print Assumptions FastCoshPos.fast_cosh_pos_fma.
-Print Assumptions FastTanhPos.fast_tanh_pos_correct.
-Print Assumptions FastTanhPos.fast_tanh_pos_fma.
-Print Assumptions FastHyp.fast_sinh_dir_correct.
-Print Assumptions FastHyp.fast_sinh_near_correct.
-Print Assumptions FastHyp.fast_sinh_dir_fma.
-Print Assumptions FastHyp.fast_sinh_near_fma.
-Print Assumptions FastHyp.fast_cosh_dir_correct.
-Print Assumptions FastHyp.fast_cosh_near_correct.
-Print Assumptions FastHyp.fast_cosh_dir_fma.
-Print Assumptions FastHyp.fast_cosh_near_fma.
-Print Assumptions FastHyp.fast_tanh_dir_correct.
-Print Assumptions FastHyp.fast_tanh_near_correct.
-Print Assumptions FastHyp.fast_tanh_dir_fma.
-Print Assumptions FastHyp.fast_tanh_near_fma.
-Print Assumptions FastSign.round_dir_signed_correct.
-Print Assumptions FastSign.round_near_signed_correct.
-Print Assumptions FastSign.round_dir_signed_branch_correct.
-Print Assumptions FastSign.round_near_signed_branch_correct.
-Print Assumptions FastLogTables.ln2h_exact.
-Print Assumptions FastLogTables.ln2_split_correct.
-Print Assumptions FastLogTables.lg2h_exact.
-Print Assumptions FastLogTables.lg2_split_correct.
-Print Assumptions FastLogTables.c2_correct.
-Print Assumptions FastLogTables.c10_correct.
-Print Assumptions FastLogTables.ltbl_correct.
-Print Assumptions FastLogTaylor.log1p_taylor.
-Print Assumptions FastLogTaylor.log1p_shift.
-Print Assumptions FastLogHorner.log1p_horner_correct.
-Print Assumptions FastLogPoly.log1p_poly_correct.
-Print Assumptions FastLogPoly.log1p_poly_fma.
-Print Assumptions FastLogReduce.ln_split_correct.
-Print Assumptions FastLogReduce.ln_z_exact.
-Print Assumptions FastLogReduce.ln_z_fma.
-Print Assumptions FastLogCore.ln_core_correct.
-Print Assumptions FastLogCore.ln_core_fma.
-Print Assumptions FastLogNorm.normalize_correct.
-Print Assumptions FastLogNorm.ln_f64_ne1.
-Print Assumptions FastLogLn.fast_ln_correct.
-Print Assumptions FastLogBy.fast_log2_correct.
-Print Assumptions FastLogBy.fast_log10_correct.
-Print Assumptions FastLog.fast_ln_dir_correct.
-Print Assumptions FastLog.fast_ln_near_correct.
-Print Assumptions FastLog.fast_ln_dir_fma.
-Print Assumptions FastLog.fast_ln_near_fma.
-Print Assumptions FastLog.fast_log2_dir_correct.
-Print Assumptions FastLog.fast_log2_near_correct.
-Print Assumptions FastLog.fast_log2_dir_fma.
-Print Assumptions FastLog.fast_log2_near_fma.
-Print Assumptions FastLog.fast_log10_dir_correct.
-Print Assumptions FastLog.fast_log10_near_correct.
-Print Assumptions FastLog.fast_log10_dir_fma.
-Print Assumptions FastLog.fast_log10_near_fma.
-Print Assumptions FastLog.fast_ln_one.
-Print Assumptions FastLog.fast_log2_one.
-Print Assumptions FastTrigTables.sc_correct.
-Print Assumptions FastTrigTables.fast_trig_consts.
-Print Assumptions FastTrigReduce.fast_reduce_correct.
-Print Assumptions FastTrigBigInt.inv2pi_bounds.
-Print Assumptions FastTrigBig.fast_reduce_big_correct.
-Print Assumptions FastTrigBig.fast_reduce_big_fma.
-Print Assumptions FastTrigSC.fast_sc_correct.
-Print Assumptions FastTrigSC.fast_sc_fma.
-Print Assumptions FastTrigGappa.cm_gappa.
-Print Assumptions FastTrigGappa.s3_gappa.
-Print Assumptions FastTrigGappa.poly_cm_gappa.
-Print Assumptions FastTrigGappa.poly_s3_gappa.
-Print Assumptions FastTrigEval.fast_eval_correct.
-Print Assumptions FastTrigEval.fast_eval_fma.
-Print Assumptions FastTrigEval.fast_sin0_correct.
-Print Assumptions FastTrigEval.fast_cos0_correct.
-Print Assumptions FastTrigDiv.fast_div_correct.
-Print Assumptions FastTrigDiv.fast_div_fma.
-Print Assumptions FastTrigRound.fast_round_dir_correct.
-Print Assumptions FastTrigRound.fast_round_dir_branch_correct.
-Print Assumptions FastTrigRound.fast_round_near_correct.
-Print Assumptions FastTrigCore.fast_sin_correct.
-Print Assumptions FastTrigCore.fast_cos_correct.
-Print Assumptions FastTrigCore.fast_tan_correct.
-Print Assumptions FastTrigCore.fast_sin_fma.
-Print Assumptions FastTrigCore.fast_cos_fma.
-Print Assumptions FastTrigCore.fast_tan_fma.
-Print Assumptions FastTrig.fast_sin_dir_correct.
-Print Assumptions FastTrig.fast_sin_near_correct.
-Print Assumptions FastTrig.fast_sin_dir_fma.
-Print Assumptions FastTrig.fast_sin_near_fma.
-Print Assumptions FastTrig.fast_cos_dir_correct.
-Print Assumptions FastTrig.fast_cos_near_correct.
-Print Assumptions FastTrig.fast_cos_dir_fma.
-Print Assumptions FastTrig.fast_cos_near_fma.
-Print Assumptions FastTrig.fast_tan_dir_correct.
-Print Assumptions FastTrig.fast_tan_near_correct.
-Print Assumptions FastTrig.fast_tan_dir_fma.
-Print Assumptions FastTrig.fast_tan_near_fma.
-Print Assumptions FastTrigBandRed.band_consts.
-Print Assumptions FastTrigBandRed.fast_band_reduce_correct.
-Print Assumptions FastTrigBandRed.fast_band_reduce_fma.
-Print Assumptions FastTrigBandBig.fast_reduce_band_big_correct.
-Print Assumptions FastTrigBandBig.fast_reduce_band_big_fma.
-Print Assumptions FastTrigBandEval.band_sin_correct.
-Print Assumptions FastTrigBandEval.band_cos_correct.
-Print Assumptions FastTrigBandEval.band_eval_correct.
-Print Assumptions FastTrigBandDiv.band_div_correct.
-Print Assumptions FastTrigBandDiv.band_div_fma.
-Print Assumptions FastTrigBandEval.band_tan_correct.
-Print Assumptions FastTrigBandEval.band_tan_fma.
-Print Assumptions FastTrigOne.sin_not_one.
-Print Assumptions FastTrigOne.cos_not_one.
-Print Assumptions FastTrigOne.fast_one_dir_correct.
-Print Assumptions FastPowTaylor.log1p_shift2.
-Print Assumptions FastPowHorner.log1p_horner4_correct.
-Print Assumptions FastPowCube.log1p_cube_correct.
-Print Assumptions FastPowCube.log1p_cube_fma.
-Print Assumptions FastPowPoly.log1p_poly_acc_correct.
-Print Assumptions FastPowPoly.log1p_poly_acc_fma.
-Print Assumptions FastPowCore.ln_core_acc_correct.
-Print Assumptions FastPowCore.ln_core_acc_fma.
-Print Assumptions FastPowLn.ln_acc_correct.
-Print Assumptions FastPowLn.ln_acc_fma.
-Print Assumptions FastPowMul.fast_pow_mul.
-Print Assumptions FastPowMul.fast_pow_mul_one.
-Print Assumptions FastPowMul.fast_pow_mul_wide.
-Print Assumptions FastPowRules.fast_pow_overflow.
-Print Assumptions FastPowRules.fast_pow_underflow.
-Print Assumptions FastPow.fast_pow_correct.
-Print Assumptions FastPow.fast_pow_edge_correct.
-Print Assumptions FastPow.fast_pow_dir_correct.
-Print Assumptions FastPow.fast_pow_near_correct.
-Print Assumptions FastPow.fast_pow_dir_fma.
-Print Assumptions FastPow.fast_pow_near_fma.
-Print Assumptions FastPowiLoop.small_loop_correct.
-Print Assumptions FastPowiLoop.small_loop_fma.
-Print Assumptions FastPowi.pown_small_correct.
-Print Assumptions FastPowi.pown_small_dir_correct.
-Print Assumptions FastPowi.pown_small_near_correct.
-Print Assumptions FastPowi.pown_small_fma.
-Print Assumptions FastPowi.pown_small_dir_fma.
-Print Assumptions FastPowi.pown_small_near_fma.
-Print Assumptions AccPowTables.acc_ln_correct.
-Print Assumptions AccPowTables.exp_hi_correct.
-Print Assumptions AccPowTables.exp_lo_correct.
-Print Assumptions AccPowTables.ln2_acc_bounds.
-Print Assumptions AccPowLn.acc_t_correct.
-Print Assumptions AccPowExp.acc_exp_correct.
-Print Assumptions AccPow.acc_pow_correct.
-Print Assumptions AccPow.acc_pow_dir_correct.
-Print Assumptions AccPow.acc_pow_near_correct.
-Print Assumptions FastDdSqrt.dd_sqrt_correct.
-Print Assumptions FastDdSqrt.dd_sqrt_fma.
-Print Assumptions FastDdSqrt.stage0_sqrt_correct.
-Print Assumptions FastDdSqrt.stage0_sqrt_fma.
-Print Assumptions FastLogDd.fast_ln_dd_correct.
-Print Assumptions FastLogDd.fast_ln_dd_fma.
-Print Assumptions AsinhTaylor.asinh_taylor9.
-Print Assumptions AsinhTaylor.asinh_taylor15.
-Print Assumptions FastAhypOdd.asinh_odd_correct.
-Print Assumptions FastAhypOdd.atanh_odd_correct.
-Print Assumptions FastAhypNear1.acosh_asinh_half.
-Print Assumptions FastAhypNear1.acosh_near1_correct.
-Print Assumptions FastAhypNear1.acosh_near1_fma.
-Print Assumptions FastAhypAsinh.fast_asinh_pos_correct.
-Print Assumptions FastAhypAsinh.fast_asinh_pos_fma.
-Print Assumptions FastAhypAcosh.fast_acosh_correct.
-Print Assumptions FastAhypAcosh.fast_acosh_fma.
-Print Assumptions FastAhypAtanh.fast_atanh_pos_correct.
-Print Assumptions FastAhypAtanh.fast_atanh_pos_fma.
-Print Assumptions FastAhyp.fast_asinh_dir_correct.
-Print Assumptions FastAhyp.fast_asinh_near_correct.
-Print Assumptions FastAhyp.fast_asinh_dir_fma.
-Print Assumptions FastAhyp.fast_asinh_near_fma.
-Print Assumptions FastAhyp.fast_acosh_dir_correct.
-Print Assumptions FastAhyp.fast_acosh_near_correct.
-Print Assumptions FastAhyp.fast_acosh_dir_fma.
-Print Assumptions FastAhyp.fast_acosh_near_fma.
-Print Assumptions FastAhyp.fast_atanh_dir_correct.
-Print Assumptions FastAhyp.fast_atanh_near_correct.
-Print Assumptions FastAhyp.fast_atanh_dir_fma.
-Print Assumptions FastAhyp.fast_atanh_near_fma.
-Print Assumptions FastAhyp.fast_asinh_correct.
-Print Assumptions FastAhyp.fast_atanh_correct.
-Print Assumptions FastAhyp.fast_acosh_one.
-Print Assumptions FastAtanTables.fast_atan_table_correct.
-Print Assumptions FastAtanTables.fast_pio2_correct.
-Print Assumptions FastAtanTables.fast_atan_consts.
-Print Assumptions FastAtanPoly.fast_atan_poly_correct.
-Print Assumptions FastAtanPoly.fast_atan_poly_fma.
-Print Assumptions FastAtanCore.fast_atan_core_correct.
-Print Assumptions FastAtanCore.fast_atan_core_fma.
-Print Assumptions FastAtan1Quot.fast_quot_correct.
-Print Assumptions FastAtan1Quot.fast_quot_fma.
-Print Assumptions FastAtan1Quot.fast_recip_correct.
-Print Assumptions FastAtan1Quot.fast_recip_fma.
-Print Assumptions FastAtan1.fast_atan1_correct.
-Print Assumptions FastAtan1.fast_atan1_fma.
-Print Assumptions FastAtanAsm.octant_bound.
-Print Assumptions FastAtanAsm.pio2_add_wide.
-Print Assumptions FastAtanAsm.octant_wide.
-Print Assumptions FastAtan.fast_atan_pos_correct.
-Print Assumptions FastAtan.fast_atan2_pos_correct.
-Print Assumptions FastAtan.fast_atan_pos_fma.
-Print Assumptions FastAtan.fast_atan2_pos_fma.
-Print Assumptions FastAtan.fast_atan_pos1_correct.
-Print Assumptions FastAtan.fast_atan2_pos1_correct.
-Print Assumptions FastAtan.fast_atan_pos1_fma.
-Print Assumptions FastAtan.fast_atan2_pos1_fma.
-Print Assumptions FastAtan.fast_atan_dir_correct.
-Print Assumptions FastAtan.fast_atan_near_correct.
-Print Assumptions FastAtan.fast_atan_dir_fma.
-Print Assumptions FastAtan.fast_atan_near_fma.
-Print Assumptions FastAtan.fast_atan2_dir_correct.
-Print Assumptions FastAtan.fast_atan2_near_correct.
-Print Assumptions FastAtan.fast_atan2_dir_fma.
-Print Assumptions FastAtan.fast_atan2_near_fma.
-Print Assumptions FastAtanIndex.fast_atan_index.
-Print Assumptions FastAtanIndex.fast_atan_pos_arg.
-Print Assumptions FastAtanIndex.fast_atan2_pos_arg.
-Print Assumptions FastAtanIndex.fast_asin_atan_arg.
-Print Assumptions AtanExactDiv.exact_div_correct.
-Print Assumptions AtanExactDiv.exact_div_fma.
-Print Assumptions AtanPiConst.pi_bounds_correct.
-Print Assumptions AtanPiConst.pi_const_rounds.
-Print Assumptions AtanPiConst.pi_const_near.
-Print Assumptions AsinSeries.asin_poly_bounds.
-Print Assumptions AsinSeries.asin_poly_lipschitz.
-Print Assumptions AsinSeries.acos_half.
-Print Assumptions FastAsinTable.asin_coef_facts.
-Print Assumptions FastAsinTable.asin_table_close.
-Print Assumptions FastAsinPolyGappa.asin_fl_gappa.
-Print Assumptions FastAsinPolyTail.tail_correct.
-Print Assumptions FastAsinPolyTail.tail_fma.
-Print Assumptions FastAsinPolyRed.reduce_B.
-Print Assumptions FastAsinPolyB.case_B.
-Print Assumptions FastAsinPoly.fast_asin_poly_correct.
-Print Assumptions FastAsinPoly.fast_asin_poly_fma.
-Print Assumptions FastAsin.fast_asin_pos_correct.
-Print Assumptions FastAsin.fast_acos_val_correct.
-Print Assumptions FastAsin.fast_asin_pos_fma.
-Print Assumptions FastAsin.fast_acos_val_fma.
-Print Assumptions FastAsin.fast_asin_pos0_correct.
-Print Assumptions FastAsin.fast_acos_val0_correct.
-Print Assumptions FastAsin.fast_asin_pos0_fma.
-Print Assumptions FastAsin.fast_acos_val0_fma.
-Print Assumptions FastAsin.fast_asin_dir_correct.
-Print Assumptions FastAsin.fast_asin_near_correct.
-Print Assumptions FastAsin.fast_asin_dir_fma.
-Print Assumptions FastAsin.fast_asin_near_fma.
-Print Assumptions FastAsin.fast_acos_dir_correct.
-Print Assumptions FastAsin.fast_acos_near_correct.
-Print Assumptions FastAsin.fast_acos_dir_fma.
-Print Assumptions FastAsin.fast_acos_near_fma.
-Print Assumptions FastAsinIndex.fast_asin_index.
-Print Assumptions DyExpRules.near_one_fma_eq.
-Print Assumptions DyExp.exp_dir_correct.
-Print Assumptions DyExp.exp_dir_side.
-Print Assumptions DyExp.exp_dir_strict.
-Print Assumptions DyExp.exp2_dir_correct.
-Print Assumptions DyExp.exp2_dir_side.
-Print Assumptions DyExp.exp2_dir_strict.
-Print Assumptions DyExp.exp2_int_rule.
-Print Assumptions DyExp.exp10_dir_correct.
-Print Assumptions DyExp.exp10_dir_side.
-Print Assumptions DyExp.exp10_dir_strict.
-Print Assumptions DyHyp.sinh_dir_correct.
-Print Assumptions DyHyp.sinh_dir_side.
-Print Assumptions DyHyp.sinh_dir_strict.
-Print Assumptions DyHyp.cosh_dir_correct.
-Print Assumptions DyHyp.cosh_dir_side.
-Print Assumptions DyHyp.cosh_dir_strict.
-Print Assumptions DyHyp.cosh_tiny_near_one.
-Print Assumptions DyHyp.tanh_dir_correct.
-Print Assumptions DyHyp.tanh_dir_side.
-Print Assumptions DyHyp.tanh_dir_strict.
-Print Assumptions DyLog.ln_dir_correct.
-Print Assumptions DyLog.ln_dir_side.
-Print Assumptions DyLog.ln_dir_strict.
-Print Assumptions DyLog.log2_dir_correct.
-Print Assumptions DyLog.log2_dir_side.
-Print Assumptions DyLog.log2_dir_strict.
-Print Assumptions DyLog.log2_pow2_spec.
-Print Assumptions DyLog.log10_dir_correct.
-Print Assumptions DyLog.log10_dir_side.
-Print Assumptions DyLog.log10_dir_strict.
-Print Assumptions DyLogHyp.asinh_dir_correct.
-Print Assumptions DyLogHyp.asinh_dir_side.
-Print Assumptions DyLogHyp.asinh_dir_strict.
-Print Assumptions DyLogHyp.acosh_dir_correct.
-Print Assumptions DyLogHyp.acosh_dir_side.
-Print Assumptions DyLogHyp.acosh_dir_strict.
-Print Assumptions DyLogHyp.atanh_dir_correct.
-Print Assumptions DyLogHyp.atanh_dir_side.
-Print Assumptions DyLogHyp.atanh_dir_strict.
-Print Assumptions DyAtan.atan_dir_correct.
-Print Assumptions DyAtan.atan_dir_side.
-Print Assumptions DyAtan.atan_dir_strict.
-Print Assumptions DyAtan.atan2_dir_correct.
-Print Assumptions DyAtan.atan2_dir_side.
-Print Assumptions DyAtan.atan2_dir_strict.
-Print Assumptions DyAsin.asin_dir_correct.
-Print Assumptions DyAsin.asin_dir_side.
-Print Assumptions DyAsin.asin_dir_strict.
-Print Assumptions DyAsin.acos_dir_correct.
-Print Assumptions DyAsin.acos_dir_side.
-Print Assumptions DyAsin.acos_dir_strict.
-Print Assumptions DyAtanEnclSome.terms_div_pos.
-Print Assumptions DyAtanSome.atan_dir_some.
-Print Assumptions DyAtanSome.atan_near_some.
-Print Assumptions DyAtanSome.atan2_dir_some.
-Print Assumptions DyAtanSome.atan2_near_some.
-Print Assumptions DyAsinSome.asin_dir_some.
-Print Assumptions DyAsinSome.asin_near_some.
-Print Assumptions DyAsinSome.acos_dir_some.
-Print Assumptions DyAsinSome.acos_near_some.
-Print Assumptions DyWidth.encl_point_width.
-Print Assumptions DyWidth.encl_point_amax.
-Print Assumptions DyWidth.encl_neg_width.
-Print Assumptions DyWidth.encl_neg_amax.
-Print Assumptions DyWidth.encl_add_width_amax.
-Print Assumptions DyWidth.encl_add_amax.
-Print Assumptions DyWidth.encl_sub_width_amax.
-Print Assumptions DyWidth.encl_sub_amax.
-Print Assumptions DyWidth.encl_mul_width.
-Print Assumptions DyWidth.encl_mul_amax.
-Print Assumptions DyWidth.encl_div_width.
-Print Assumptions DyWidth.encl_div_amax.
-Print Assumptions DyWidth.encl_sqrt_width.
-Print Assumptions DyWidth.encl_sqrt_amax.
-Print Assumptions DyWidth.encl_mul_u64_width.
-Print Assumptions DyWidth.encl_mul_u64_amax.
-Print Assumptions DyWidth.encl_div_u64_width.
-Print Assumptions DyWidth.encl_div_u64_amax.
-Print Assumptions DyWidth.encl_shl_width.
-Print Assumptions DyWidth.encl_shl_amax.
-Print Assumptions DyPiWidth.pi_width.
-Print Assumptions DyAtanEvWidth.ev_atan_width.
-Print Assumptions DyAtanEvWidth.ev_atan2_width.
-Print Assumptions DyAsinEvWidth.ev_asin_width.
-Print Assumptions DyAsinEvWidth.ev_acos_width.
-Print Assumptions DyZivGap.ziv_at_passes_gap.
-Print Assumptions DyZivGap.ziv_near_at_passes_gap.
-Print Assumptions DyTrig.sin_dir_correct.
-Print Assumptions DyTrig.sin_dir_side.
-Print Assumptions DyTrig.sin_dir_strict.
-Print Assumptions DyTrig.cos_dir_correct.
-Print Assumptions DyTrig.cos_dir_side.
-Print Assumptions DyTrig.cos_dir_strict.
-Print Assumptions DyTrig.tan_dir_correct.
-Print Assumptions DyTrig.tan_dir_side.
-Print Assumptions DyTrig.tan_dir_strict.
-Print Assumptions DyPow.pow_dir_correct.
-Print Assumptions DyPow.pow_dir_side.
-Print Assumptions DyPow.pow_dir_strict.
-Print Assumptions DyPown.pown_dir_correct.
-Print Assumptions DyPown.pown_dir_side.
-Print Assumptions DyPown.pown_dir_strict.
-Print Assumptions DyPow.pow_dir_exact.
-Print Assumptions DyPowMaybe.maybe_exact_complete.
-Print Assumptions DyPown.pown_dir_exact.
-Print Assumptions PowFactor.pow2_rational.
-Print Assumptions PowFactor.pow10_rational.
-Print Assumptions ExpIrrational.exp_irrational.
-Print Assumptions CosIrrational.cos_irrational.
-Print Assumptions DyExactDriver.ziv_at_exact_zero.
-Print Assumptions DyExactDriver.ziv_strict_exact_zero.
-Print Assumptions DyExactDriver.ziv_exact_zero.
-Print Assumptions DyExactDriver.f64_rational.
-Print Assumptions DyExactDriver.f64_pow2.
-Print Assumptions DyExactDriver.f64_pow10.
-Print Assumptions DyExpPoint.ev_exp2_exact.
-Print Assumptions DyLogSeries.atanh_series_zero.
-Print Assumptions DyLogSeries.reduce_pow2.
-Print Assumptions DyLogPoint.ev_ln_one.
-Print Assumptions DyLogPoint.ev_log2_exact.
-Print Assumptions DyLogPoint.ev_acosh_one.
-Print Assumptions DyAtanExact.ev_acos_one.
-Print Assumptions DyExpExact.exp_dir_exact_with.
-Print Assumptions DyExpExact.exp_dir_exact.
-Print Assumptions DyExpExact.exp2_dir_exact_with.
-Print Assumptions DyExpExact.exp2_dir_exact.
-Print Assumptions DyExpExact.exp10_dir_exact_with.
-Print Assumptions DyExpExact.exp10_dir_exact.
-Print Assumptions DyExpExact.sinh_dir_exact_with.
-Print Assumptions DyExpExact.sinh_dir_exact.
-Print Assumptions DyExpExact.cosh_dir_exact_with.
-Print Assumptions DyExpExact.cosh_dir_exact.
-Print Assumptions DyExpExact.tanh_dir_exact_with.
-Print Assumptions DyExpExact.tanh_dir_exact.
-Print Assumptions DyLogExact.ln_dir_exact_with.
-Print Assumptions DyLogExact.ln_dir_exact.
-Print Assumptions DyLogExact.log2_dir_exact_with.
-Print Assumptions DyLogExact.log2_dir_exact.
-Print Assumptions DyLogExact.log10_dir_exact_with.
-Print Assumptions DyLogExact.log10_dir_exact.
-Print Assumptions DyLogExact.asinh_dir_exact_with.
-Print Assumptions DyLogExact.asinh_dir_exact.
-Print Assumptions DyLogExact.acosh_dir_exact_with.
-Print Assumptions DyLogExact.acosh_dir_exact.
-Print Assumptions DyLogExact.atanh_dir_exact_with.
-Print Assumptions DyLogExact.atanh_dir_exact.
-Print Assumptions DyAtanExact.atan_dir_exact_with.
-Print Assumptions DyAtanExact.atan_dir_exact.
-Print Assumptions DyAtanExact.asin_dir_exact_with.
-Print Assumptions DyAtanExact.asin_dir_exact.
-Print Assumptions DyAtanExact.acos_dir_exact_with.
-Print Assumptions DyAtanExact.acos_dir_exact.
-Print Assumptions DyAtanExact.atan2_dir_exact_with.
-Print Assumptions DyAtanExact.atan2_dir_exact.
-Print Assumptions DyTrigExact.sin_dir_exact_with.
-Print Assumptions DyTrigExact.sin_dir_exact.
-Print Assumptions DyTrigExact.cos_dir_exact_with.
-Print Assumptions DyTrigExact.cos_dir_exact.
-Print Assumptions DyTrigExact.tan_dir_exact_with.
-Print Assumptions DyTrigExact.tan_dir_exact.
-Print Assumptions DyPoint.k_exp_c.
-Print Assumptions DyPoint.k_exp2_c.
-Print Assumptions DyPoint.k_exp10_c.
-Print Assumptions DyPoint.k_sinh_c.
-Print Assumptions DyPoint.k_cosh_c.
-Print Assumptions DyPoint.k_tanh_c.
-Print Assumptions DyPoint.k_ln_c.
-Print Assumptions DyPoint.k_log2_c.
-Print Assumptions DyPoint.k_log10_c.
-Print Assumptions DyPoint.k_asinh_c.
-Print Assumptions DyPoint.k_acosh_c.
-Print Assumptions DyPoint.k_atanh_c.
-Print Assumptions DyPoint.k_atan_c.
-Print Assumptions DyPoint.k_asin_c.
-Print Assumptions DyPoint.k_acos_c.
-Print Assumptions DyPoint.k_atan2_c.
-Print Assumptions DyPoint.k_sin_c.
-Print Assumptions DyPoint.k_cos_c.
-Print Assumptions DyPoint.k_tan_c.
-Print Assumptions DyPoint.k_cbrt_some.
-Print Assumptions DyPoint.k_hypot_some.
-Print Assumptions DyPoint.k_cbrt_c.
-Print Assumptions DyPoint.k_hypot_c.
-Print Assumptions DyPoint.k_pow_c.
-Print Assumptions DyPoint.k_pown_c.
-Print Assumptions DyPoint.kernel_exp_correct.
-Print Assumptions DyPoint.kernel_exp2_correct.
-Print Assumptions DyPoint.kernel_exp10_correct.
-Print Assumptions DyPoint.kernel_sinh_correct.
-Print Assumptions DyPoint.kernel_cosh_correct.
-Print Assumptions DyPoint.kernel_tanh_correct.
-Print Assumptions DyPoint.kernel_ln_correct.
-Print Assumptions DyPoint.kernel_log2_correct.
-Print Assumptions DyPoint.kernel_log10_correct.
-Print Assumptions DyPoint.kernel_asinh_correct.
-Print Assumptions DyPoint.kernel_acosh_correct.
-Print Assumptions DyPoint.kernel_atanh_correct.
-Print Assumptions DyPoint.kernel_atan_correct.
-Print Assumptions DyPoint.kernel_asin_correct.
-Print Assumptions DyPoint.kernel_acos_correct.
-Print Assumptions DyPoint.kernel_atan2_correct.
-Print Assumptions DyPoint.kernel_sin_correct.
-Print Assumptions DyPoint.kernel_cos_correct.
-Print Assumptions DyPoint.kernel_tan_correct.
-Print Assumptions DyPoint.kernel_cbrt_correct.
-Print Assumptions DyPoint.kernel_hypot_correct.
-Print Assumptions DyPoint.kernel_pow_correct.
-Print Assumptions DyPoint.kernel_pown_correct.
-Print Assumptions DyPointDec.kernel_dec_exp_correct.
-Print Assumptions DyPointDec.kernel_dec_exp2_correct.
-Print Assumptions DyPointDec.kernel_dec_exp10_correct.
-Print Assumptions DyPointDec.kernel_dec_sinh_correct.
-Print Assumptions DyPointDec.kernel_dec_tanh_correct.
-Print Assumptions DyPointDec.kernel_dec_cosh_correct.
-Print Assumptions DyPointDec.kernel_dec_ln_correct.
-Print Assumptions DyPointDec.kernel_dec_log2_correct.
-Print Assumptions DyPointDec.kernel_dec_log10_correct.
-Print Assumptions DyPointDec.kernel_dec_asinh_correct.
-Print Assumptions DyPointDec.kernel_dec_acosh_correct.
-Print Assumptions DyPointDec.kernel_dec_atanh_correct.
-Print Assumptions DyPointDec.kernel_dec_atan_correct.
-Print Assumptions DyPointDec.kernel_dec_asin_correct.
-Print Assumptions DyPointDec.kernel_dec_acos_correct.
-Print Assumptions DyPointDec.kernel_dec_atan2_correct.
-Print Assumptions DyPointDec.kernel_dec_cbrt_correct.
-Print Assumptions DyPointDec.kernel_dec_hypot_correct.
-Print Assumptions DyPointDec.kernel_dec_sin_correct.
-Print Assumptions DyPointDec.kernel_dec_cos_correct.
-Print Assumptions DyPointDec.kernel_dec_tan_correct.
-Print Assumptions DyPointDec.kernel_dec_pow_correct.
-Print Assumptions DyPointDec.kernel_dec_pown_correct.
-Print Assumptions KahanMcDonald.km_distance.
-Print Assumptions DyTrigPos.sin_dir_sign.
-Print Assumptions DyTrigPos.cos_dir_sign.
-Print Assumptions DyTrigPos.tan_div_pos.
-Print Assumptions SideTight.acos_c_s.
-Print Assumptions SideTight.acosh_c_s.
-Print Assumptions SideTight.asin_c_s.
-Print Assumptions SideTight.asinh_c_s.
-Print Assumptions SideTight.atan_c_s.
-Print Assumptions SideTight.atan2_c_s.
-Print Assumptions SideTight.atanh_c_s.
-Print Assumptions SideTight.cos_c_s.
-Print Assumptions SideTight.cosh_c_s.
-Print Assumptions SideTight.exp_c_s.
-Print Assumptions SideTight.exp10_c_s.
-Print Assumptions SideTight.exp2_c_s.
-Print Assumptions SideTight.ln_c_s.
-Print Assumptions SideTight.log10_c_s.
-Print Assumptions SideTight.log2_c_s.
-Print Assumptions SideTight.pow_c_s.
-Print Assumptions SideTight.pown_c_s.
-Print Assumptions SideTight.sin_c_s.
-Print Assumptions SideTight.sinh_c_s.
-Print Assumptions SideTight.tan_c_s.
-Print Assumptions SideTight.tanh_c_s.
-Print Assumptions SideTheorems.exp_encloses_side.
-Print Assumptions SideTheorems.exp2_encloses_side.
-Print Assumptions SideTheorems.exp10_encloses_side.
-Print Assumptions SideTheorems.sinh_encloses_side.
-Print Assumptions SideTheorems.tanh_encloses_side.
-Print Assumptions SideTheorems.ln_encloses_side.
-Print Assumptions SideTheorems.log2_encloses_side.
-Print Assumptions SideTheorems.log10_encloses_side.
-Print Assumptions SideTheorems.asinh_encloses_side.
-Print Assumptions SideTheorems.acosh_encloses_side.
-Print Assumptions SideTheorems.atanh_encloses_side.
-Print Assumptions SideTheorems.atan_encloses_side.
-Print Assumptions SideTheorems.asin_encloses_side.
-Print Assumptions SideTheorems.acos_encloses_side.
-Print Assumptions SideTheorems.cosh_encloses_side.
-Print Assumptions SideTheorems.atan2_encloses_side.
-Print Assumptions SideTheorems.sin_encloses_side.
-Print Assumptions SideTheorems.cos_encloses_side.
-Print Assumptions SideTheorems.tan_encloses_side.
-Print Assumptions SideTheorems.pow_encloses_side.
-Print Assumptions SideTheorems.pown_encloses_side.
-Print Assumptions DyPointSide.k_exp_rust_s.
-Print Assumptions DyPointSide.k_exp2_rust_s.
-Print Assumptions DyPointSide.k_exp10_rust_s.
-Print Assumptions DyPointSide.k_sinh_rust_s.
-Print Assumptions DyPointSide.k_cosh_rust_s.
-Print Assumptions DyPointSide.k_tanh_rust_s.
-Print Assumptions DyPointSide.k_ln_rust_s.
-Print Assumptions DyPointSide.k_log2_rust_s.
-Print Assumptions DyPointSide.k_log10_rust_s.
-Print Assumptions DyPointSide.k_asinh_rust_s.
-Print Assumptions DyPointSide.k_acosh_rust_s.
-Print Assumptions DyPointSide.k_atanh_rust_s.
-Print Assumptions DyPointSide.k_atan_rust_s.
-Print Assumptions DyPointSide.k_asin_rust_s.
-Print Assumptions DyPointSide.k_acos_rust_s.
-Print Assumptions DyPointSide.k_atan2_rust_s.
-Print Assumptions DyPointSide.k_pow_rust_s.
-Print Assumptions DyPointSide.k_pown_rust_s.
-Print Assumptions DyPointSide.k_sin_rust_s.
-Print Assumptions DyPointSide.k_cos_rust_s.
-Print Assumptions DyPointSide.k_tan_rust_s.
-Print Assumptions DyPointSide.kernel_exp_encloses.
-Print Assumptions DyPointSide.kernel_exp2_encloses.
-Print Assumptions DyPointSide.kernel_exp10_encloses.
-Print Assumptions DyPointSide.kernel_sinh_encloses.
-Print Assumptions DyPointSide.kernel_tanh_encloses.
-Print Assumptions DyPointSide.kernel_ln_encloses.
-Print Assumptions DyPointSide.kernel_log2_encloses.
-Print Assumptions DyPointSide.kernel_log10_encloses.
-Print Assumptions DyPointSide.kernel_asinh_encloses.
-Print Assumptions DyPointSide.kernel_acosh_encloses.
-Print Assumptions DyPointSide.kernel_atanh_encloses.
-Print Assumptions DyPointSide.kernel_atan_encloses.
-Print Assumptions DyPointSide.kernel_asin_encloses.
-Print Assumptions DyPointSide.kernel_acos_encloses.
-Print Assumptions DyPointSide.kernel_cosh_encloses.
-Print Assumptions DyPointSide.kernel_atan2_encloses.
-Print Assumptions DyPointSide.kernel_sin_encloses.
-Print Assumptions DyPointSide.kernel_cos_encloses.
-Print Assumptions DyPointSide.kernel_tan_encloses.
-Print Assumptions DyPointSide.kernel_pow_encloses.
-Print Assumptions DyPointSide.kernel_pown_encloses.
-Print Assumptions DyPointSide.kernel_cbrt_encloses.
-Print Assumptions DyPointSide.kernel_hypot_encloses.
-Print Assumptions DyDriverNear.ziv_near_strict_correct.
-Print Assumptions DyDriverNear.ziv_near_cap_round.
-Print Assumptions DyExpNear.exp_near_correct.
-Print Assumptions DyExpNear.exp_near_strict.
-Print Assumptions DyExpNear.exp2_near_correct.
-Print Assumptions DyExpNear.exp2_near_strict.
-Print Assumptions DyExpNear.exp10_near_correct.
-Print Assumptions DyExpNear.exp10_near_strict.
-Print Assumptions DyExpNear.sinh_near_correct.
-Print Assumptions DyExpNear.sinh_near_strict.
-Print Assumptions DyExpNear.cosh_near_correct.
-Print Assumptions DyExpNear.cosh_near_strict.
-Print Assumptions DyExpNear.tanh_near_correct.
-Print Assumptions DyExpNear.tanh_near_strict.
-Print Assumptions DyLogNear.ln_near_correct.
-Print Assumptions DyLogNear.ln_near_strict.
-Print Assumptions DyLogNear.log2_near_correct.
-Print Assumptions DyLogNear.log2_near_strict.
-Print Assumptions DyLogNear.log10_near_correct.
-Print Assumptions DyLogNear.log10_near_strict.
-Print Assumptions DyLogNear.asinh_near_correct.
-Print Assumptions DyLogNear.asinh_near_strict.
-Print Assumptions DyLogNear.acosh_near_correct.
-Print Assumptions DyLogNear.acosh_near_strict.
-Print Assumptions DyLogNear.atanh_near_correct.
-Print Assumptions DyLogNear.atanh_near_strict.
-Print Assumptions DyAtanNear.atan_near_correct.
-Print Assumptions DyAtanNear.atan_near_strict.
-Print Assumptions DyAtanNear.asin_near_correct.
-Print Assumptions DyAtanNear.asin_near_strict.
-Print Assumptions DyAtanNear.acos_near_correct.
-Print Assumptions DyAtanNear.acos_near_strict.
-Print Assumptions DyAtanNear.atan2_near_correct.
-Print Assumptions DyAtanNear.atan2_near_strict.
-Print Assumptions DyTrigNear.sin_near_correct.
-Print Assumptions DyTrigNear.sin_near_strict.
-Print Assumptions DyTrigNear.cos_near_correct.
-Print Assumptions DyTrigNear.cos_near_strict.
-Print Assumptions DyTrigNear.tan_near_correct.
-Print Assumptions DyTrigNear.tan_near_strict.
-Print Assumptions DyPowNear.pow_near_correct.
-Print Assumptions DyPowNear.pow_near_strict.
-Print Assumptions DyPowNear.pown_near_correct.
-Print Assumptions DyPowNear.pown_near_strict.
-Print Assumptions DyPowNearExact.exact_near_complete.
-Print Assumptions DyPowNear.pow_near_midpoint.
-Print Assumptions CrPow.cr_pow_dir_neg.
-Print Assumptions CrPow.cr_pow_dir_dom.
-Print Assumptions CrPow.cr_pow_dir_strict.
-Print Assumptions CrPow.cr_pow_near_neg.
-Print Assumptions CrPow.cr_pow_near_dom.
-Print Assumptions CrPow.cr_pow_near_strict.
-Print Assumptions RootReal.Rcbrt_cube.
-Print Assumptions RootReal.Rcbrt_unique.
-Print Assumptions RootReal.Rcbrt_lt.
-Print Assumptions RootReal.Rcbrt_opp.
-Print Assumptions RootReal.hypot_cut.
-Print Assumptions RootRound.odd_correct.
-Print Assumptions RootRound.odd_window_dir.
-Print Assumptions RootRound.odd_window_near.
-Print Assumptions DyIcbrt.icbrt_correct.
-Print Assumptions FastCbrtNewton.cbrt_newton.
-Print Assumptions FastCbrtNewton.cbrt_step_err.
-Print Assumptions FastCbrtStep.cbrt_step_correct.
-Print Assumptions FastCbrtStep.cbrt_step_fma.
-Print Assumptions FastCbrtReduce.cbrt_split_bits.
-Print Assumptions FastCbrtReduce.cbrt_zz_rr.
-Print Assumptions FastCbrt.fast_cbrt_correct.
-Print Assumptions FastCbrt.cbrt_exact_correct.
-Print Assumptions FastCbrt.fast_cbrt_dir_correct.
-Print Assumptions FastCbrt.fast_cbrt_near_correct.
-Print Assumptions FastCbrt.fast_cbrt_dir_fma.
-Print Assumptions FastCbrt.fast_cbrt_near_fma.
-Print Assumptions FastHypotFar.hypot_far_dir.
-Print Assumptions FastHypotFar.hypot_far_near.
-Print Assumptions FastHypotSum.hypot_sum_sq_correct.
-Print Assumptions FastHypotSum.hypot_sum_sq_fma.
-Print Assumptions FastHypotDd.hypot_dd_correct.
-Print Assumptions FastHypotDd.hypot_dd_fma.
-Print Assumptions FastHypot.hypot_exact_correct.
-Print Assumptions FastHypot.fast_hypot_dir_correct.
-Print Assumptions FastHypot.fast_hypot_near_correct.
-Print Assumptions FastHypot.fast_hypot_dir_fma.
-Print Assumptions FastHypot.fast_hypot_near_fma.
-Print Assumptions DyCbrt.cbrt_dir_correct.
-Print Assumptions DyCbrt.cbrt_near_correct.
-Print Assumptions DyCbrt.cbrt_special.
-Print Assumptions DyHypotExact.hypot_exact_branch.
-Print Assumptions DyHypotOdd.hypot_odd_correct.
-Print Assumptions DyHypot.hypot_dir_correct.
-Print Assumptions DyHypot.hypot_near_correct.
-Print Assumptions DyHypot.hypot_inf.
-Print Assumptions DyHypot.hypot_nan.
-Print Assumptions DyHypot.hypot_zeros.
-Print Assumptions CrRoot.cr_sqrt_dir_correct.
-Print Assumptions CrRoot.cr_sqrt_rn_correct.
-Print Assumptions CrRoot.cr_sqrt_zero.
-Print Assumptions CrRoot.cr_sqrt_inf.
-Print Assumptions CrRoot.cr_sqrt_nan.
-Print Assumptions E_tightest.
-Print Assumptions FRAC_1_PI_tightest.
-Print Assumptions FRAC_1_SQRT_2_tightest.
-Print Assumptions FRAC_2_PI_tightest.
-Print Assumptions FRAC_2_SQRT_PI_tightest.
-Print Assumptions FRAC_PI_2_tightest.
-Print Assumptions FRAC_PI_3_tightest.
-Print Assumptions FRAC_PI_4_tightest.
-Print Assumptions FRAC_PI_6_tightest.
-Print Assumptions FRAC_PI_8_tightest.
-Print Assumptions LN_10_tightest.
-Print Assumptions LN_2_tightest.
-Print Assumptions LOG10_2_tightest.
-Print Assumptions LOG10_E_tightest.
-Print Assumptions LOG2_10_tightest.
-Print Assumptions LOG2_E_tightest.
-Print Assumptions PI_tightest.
-Print Assumptions SQRT_2_tightest.
-Print Assumptions TAU_tightest.
-Print Assumptions com_strongest0.
-Print Assumptions ENTIRE_dec_correct.
-Print Assumptions EMPTY_dec_correct.
-Print Assumptions NAI_dec_correct.
-Print Assumptions new_com_common.
-Print Assumptions set_dec_com_common.
-Print Assumptions constants_com_common.
-Print Assumptions def_com_com_common.
-Print Assumptions def_com_ok_bounds.
-Print Assumptions set_op_com_common.
-Print Assumptions try_from_bytes_com_common.
-Print Assumptions const_dec_interval_com_common.
-Print Assumptions EMPTY_valid.
-Print Assumptions const_interval_valid.
-Print Assumptions ENTIRE_valid.
-Print Assumptions zero_valid.
-Print Assumptions with_infsup_raw_valid.
-Print Assumptions try_from_valid.
-Print Assumptions try_from_bytes_valid.
-Print Assumptions try_from_ninterval_exact_valid.
-Print Assumptions new_valid.
-Print Assumptions set_dec_valid.
-Print Assumptions dec_constants_valid.
-Print Assumptions def_com_valid.
-Print Assumptions const_dec_interval_valid.
-Print Assumptions dec_try_from_valid.
-Print Assumptions dec_try_from_bytes_valid.
-Print Assumptions from_dec_ninterval_valid.
-Print Assumptions convex_hull_valid.
-Print Assumptions intersection_valid.
-Print Assumptions floor_valid.
-Print Assumptions ceil_valid.
-Print Assumptions round_valid.
-Print Assumptions round_ties_even_valid.
-Print Assumptions trunc_valid.
-Print Assumptions sign_valid.
-Print Assumptions neg_valid.
-Print Assumptions abs_valid.
-Print Assumptions max_valid.
-Print Assumptions min_valid.
-Print Assumptions add_valid.
-Print Assumptions sub_valid.
-Print Assumptions mul_valid.
-Print Assumptions div_valid.
-Print Assumptions sqr_valid.
-Print Assumptions sqrt_valid.
-Print Assumptions recip_valid.
-Print Assumptions mul_rev_to_pair_valid.
-Print Assumptions cancel_minus_valid.
-Print Assumptions cancel_plus_valid.
-Print Assumptions acos_valid.
-Print Assumptions acosh_valid.
-Print Assumptions asin_valid.
-Print Assumptions asinh_valid.
-Print Assumptions atan_valid.
-Print Assumptions atan2_valid.
-Print Assumptions atanh_valid.
-Print Assumptions cbrt_valid.
-Print Assumptions cos_valid.
-Print Assumptions cosh_valid.
-Print Assumptions exp_valid.
-Print Assumptions exp10_valid.
-Print Assumptions exp2_valid.
-Print Assumptions hypot_valid.
-Print Assumptions ln_valid.
-Print Assumptions log10_valid.
-Print Assumptions log2_valid.
-Print Assumptions pow_valid.
-Print Assumptions powi_valid.
-Print Assumptions sin_valid.
-Print Assumptions sinh_valid.
-Print Assumptions tan_valid.
-Print Assumptions tanh_valid.
-Print Assumptions dec_floor_valid.
-Print Assumptions dec_ceil_valid.
-Print Assumptions dec_round_valid.
-Print Assumptions dec_round_ties_even_valid.
-Print Assumptions dec_trunc_valid.
-Print Assumptions dec_sign_valid.
-Print Assumptions dec_neg_valid.
-Print Assumptions dec_abs_valid.
-Print Assumptions dec_max_valid.
-Print Assumptions dec_min_valid.
-Print Assumptions dec_add_valid.
-Print Assumptions dec_sub_valid.
-Print Assumptions dec_mul_valid.
-Print Assumptions dec_div_valid.
-Print Assumptions dec_sqr_valid.
-Print Assumptions dec_sqrt_valid.
-Print Assumptions dec_recip_valid.
-Print Assumptions dec_mul_rev_to_pair_valid.
-Print Assumptions dec_cancel_minus_valid.
-Print Assumptions dec_cancel_plus_valid.
-Print Assumptions dec_acos_valid.
-Print Assumptions dec_acosh_valid.
-Print Assumptions dec_asin_valid.
-Print Assumptions dec_asinh_valid.
-Print Assumptions dec_atan_valid.
-Print Assumptions dec_atan2_valid.
-Print Assumptions dec_atanh_valid.
-Print Assumptions dec_cbrt_valid.
-Print Assumptions dec_cos_valid.
-Print Assumptions dec_cosh_valid.
-Print Assumptions dec_exp_valid.
-Print Assumptions dec_exp10_valid.
-Print Assumptions dec_exp2_valid.
-Print Assumptions dec_hypot_valid.
-Print Assumptions dec_ln_valid.
-Print Assumptions dec_log10_valid.
-Print Assumptions dec_log2_valid.
-Print Assumptions dec_pow_valid.
-Print Assumptions dec_powi_valid.
-Print Assumptions dec_sin_valid.
-Print Assumptions dec_sinh_valid.
-Print Assumptions dec_tan_valid.
-Print Assumptions dec_tanh_valid.
-Print Assumptions dec_convex_hull_valid.
-Print Assumptions dec_intersection_valid.
-Print Assumptions made_valid.
-Print Assumptions round_mpfr_correct.
-Print Assumptions ideal_get_d_ok.
-Print Assumptions ideal_acos_ok.
-Print Assumptions ideal_acosh_ok.
-Print Assumptions ideal_asin_ok.
-Print Assumptions ideal_asinh_ok.
-Print Assumptions ideal_atan_ok.
-Print Assumptions ideal_atanh_ok.
-Print Assumptions ideal_cbrt_ok.
-Print Assumptions ideal_cos_ok.
-Print Assumptions ideal_cosh_ok.
-Print Assumptions ideal_exp_ok.
-Print Assumptions ideal_exp10_ok.
-Print Assumptions ideal_exp2_ok.
-Print Assumptions ideal_ln_ok.
-Print Assumptions ideal_log10_ok.
-Print Assumptions ideal_log2_ok.
-Print Assumptions ideal_sin_ok.
-Print Assumptions ideal_sinh_ok.
-Print Assumptions ideal_tan_ok.
-Print Assumptions ideal_tanh_ok.
-Print Assumptions ideal_pow_ok.
-Print Assumptions ideal_pown_ok.
-Print Assumptions ideal_atan2_ok.
-Print Assumptions ideal_hypot_ok.
-Print Assumptions ideal_mpfr_ok.
-Print Assumptions mpfr_ok_consistent.
-Print Assumptions mpfr_ok_default.
+(** The names whose types quantify over an MPFR anywhere, and those of
+    them that [Valid.v] declares, for the check of [MpfrExamples.v] in the
+    [Makefile]. They are searched here, as this file imports every module
+    of which it prints a theorem that quantifies over an MPFR, so that
+    [Search] gives their short names, which the [Example]s use, and before
+    [printed], which the first one would find too (see the header).
+    By default, [Search] hides the names whose qualified name contains
+    [Private_], [_subproof] or [_subterm], such as those of the lemmas
+    that [abstract] makes. The first line below has it show them too. *)
+Remove Search Blacklist "Private_" "_subproof" "_subterm".
+Redirect "MpfrSearch" Search (forall _ : Model.mpfr, _).
+Redirect "MpfrSearchValid" Search (forall _ : Model.mpfr, _) inside Valid.
+
+Definition printed := (
+  @add1_ru_fast_correct,
+  @add_ru_correct,
+  @sub1_ru_correct,
+  @sub_ru_correct,
+  @two_prod_err_correct,
+  @mul1_ru_fast_correct,
+  @mul1_ru_slow_correct,
+  @mul1_ru_tiny_correct,
+  @mul_ru_impl_correct,
+  @mul_ru_correct,
+  @div1_ru_fast_correct,
+  @div1_ru_slow_correct,
+  @div_ru_impl_correct,
+  @div_ru_correct,
+  @sqrt1_rd_impl_correct,
+  @sqrt1_ru_impl_correct,
+  @sqrt1_rd_correct,
+  @sqrt1_ru_correct,
+  @sqrt_rd_ru_correct,
+  @add_odd_correct,
+  @mul_add1_rn_emulated_correct,
+  @mul_add1_ru_fast_correct,
+  @mul_add1_ru_slow_correct,
+  @mul_add_ru_impl_correct,
+  @mul_add_ru_correct,
+  @step_up_no_wrap,
+  @step_up_if_no_wrap,
+  @floor_correct,
+  @dec_floor_correct,
+  @ceil_correct,
+  @dec_ceil_correct,
+  @round_ties_even1_correct,
+  @round_correct,
+  @dec_round_correct,
+  @round_ties_even_correct,
+  @dec_round_ties_even_correct,
+  @trunc_correct,
+  @dec_trunc_correct,
+  @sign_correct,
+  @dec_sign_correct,
+  @classify_defined,
+  @abs_correct,
+  @dec_abs_correct,
+  @max_correct,
+  @min_correct,
+  @dec_max_correct,
+  @dec_min_correct,
+  @set_dec_correct,
+  @neg_correct,
+  @dec_neg_correct,
+  @add_correct,
+  @sub_correct,
+  @dec_add_correct,
+  @dec_sub_correct,
+  @mul_correct,
+  @dec_mul_correct,
+  @mul_add_correct,
+  @dec_mul_add_correct,
+  @sqrt_correct,
+  @dec_sqrt_correct,
+  @sqrt_wasm32_eq,
+  @dec_sqrt_wasm32_eq,
+  @sqr_correct,
+  @dec_sqr_correct,
+  @recip_correct,
+  @dec_recip_correct,
+  @div_correct,
+  @dec_div_correct,
+  @mul_rev_one_component,
+  @mul_rev_to_pair_correct,
+  @dec_mul_rev_to_pair_correct,
+  @cancel_result_empty,
+  @cancel_result_hull,
+  @cancel_minus_correct,
+  @cancel_plus_correct,
+  @dec_cancel_minus_correct,
+  @dec_cancel_plus_correct,
+  @mpfr_fn_round,
+  @asinh_correct,
+  @dec_asinh_correct,
+  @atan_correct,
+  @dec_atan_correct,
+  @exp_correct,
+  @dec_exp_correct,
+  @exp10_correct,
+  @dec_exp10_correct,
+  @exp2_correct,
+  @dec_exp2_correct,
+  @sinh_correct,
+  @dec_sinh_correct,
+  @tanh_correct,
+  @dec_tanh_correct,
+  @ln_correct,
+  @dec_ln_correct,
+  @log10_correct,
+  @dec_log10_correct,
+  @log2_correct,
+  @dec_log2_correct,
+  @asin_correct,
+  @dec_asin_correct,
+  @acosh_correct,
+  @dec_acosh_correct,
+  @acos_correct,
+  @dec_acos_correct,
+  @atanh_correct,
+  @dec_atanh_correct,
+  @cosh_correct,
+  @dec_cosh_correct,
+  @PI_bounds,
+  @pi_irrational,
+  @quadrant_correct,
+  @quadrants_correct,
+  @floors_exact_ok,
+  @trig_wide,
+  @cos_encloses,
+  @cos_correct,
+  @dec_cos_correct,
+  @sin_encloses,
+  @sin_correct,
+  @dec_sin_correct,
+  @tan_encloses,
+  @tan_correct,
+  @dec_tan_correct,
+  @image2_set_prod,
+  @continue_in2_set_prod,
+  @p2_set_prod,
+  @strongest2_set_prod,
+  @image2_set_all,
+  @p2_set_all,
+  @strongest2_set_all,
+  @elem2_set_dec_correct,
+  @elem_dec2_impl_correct,
+  @elem_set_dec_correct,
+  @set_dec_correct3,
+  @pow_correct,
+  @dec_pow_correct,
+  @powi_correct,
+  @dec_powi_correct,
+  @Ratan2_range,
+  @Ratan2_polar,
+  @Ratan2_polar_unique,
+  @PI_up,
+  @PI_dn,
+  @FRAC_PI_2_up,
+  @FRAC_PI_2_dn,
+  @atan2_correct,
+  @dec_atan2_correct,
+  @Rcbrt_continuous,
+  @cbrt_correct,
+  @dec_cbrt_correct,
+  @Rhypot_continuous,
+  @hypot_correct,
+  @dec_hypot_correct,
+  @scale_correct,
+  @rational_to_f64_correct,
+  @number_to_f64_correct,
+  @number_neg_correct,
+  @ninterval_ok_set,
+  @bounds_tightest,
+  @try_from_ninterval_exact_correct,
+  @dn_new_ok,
+  @dn_NAI_ok,
+  @dn_set_dec_ok,
+  @dn_decorated_ok,
+  @from_dec_ninterval_correct,
+  @from_ninterval_correct,
+  @from_ninterval_new,
+  @format_fixed_correct,
+  @format_sci_correct,
+  @FormatCut.format_cut_correct,
+  @FormatLead.floor_log10_pow2,
+  @FormatLead.format_ge_pow10_correct,
+  @FormatLead.format_lead_correct,
+  @format_hex_exact_correct,
+  @format_hex_bin_correct,
+  @format_hex_digits_correct,
+  @Limbs.bit_len_correct,
+  @Limbs.cmp_correct,
+  @Limbs.add_assign_correct,
+  @Limbs.sub_assign_correct,
+  @Limbs.mul_add_limb_correct,
+  @Limbs.mul_into_correct,
+  @Limbs.shl_into_correct,
+  @Limbs.shr_into_correct,
+  @Limbs.div_rem_limb_correct,
+  @KnuthStep.knuth_step_correct,
+  @Knuth.div_rem_knuth_correct,
+  @Knuth.div_rem_correct,
+  @Knuth.div_rem_zero,
+  @NatOps.to_limbs_correct,
+  @NatOps.to_limbs_val,
+  @NatOps.from_limbs_correct,
+  @NatOps.mul_z_correct,
+  @NatOps.shl_z_correct,
+  @NatOps.shr_z_correct,
+  @NatOps.nat_shr_correct,
+  @NatOps.div_rem_z_correct,
+  @NatOps.div_rem_z_zero,
+  @NatOps.bits_z_correct,
+  @NatOps.is_zero_z_correct,
+  @NatOps.low_u128_z_correct,
+  @NatOps.pow5_z_correct,
+  @NatOps.add_z_correct,
+  @NatOps.from_u64_z_correct,
+  @NatOps.cmp_z_correct,
+  @NatOps.nat_sub_correct,
+  @NatOps.sub_z_correct,
+  @NatOps.sub_z_lt,
+  @NatDigits.from_hex_correct,
+  @NatFromDec.from_dec_correct,
+  @NatDivTen19.div_ten19_correct,
+  @NatToDec.div_rem_ten19_correct,
+  @NatToDec.to_dec_correct,
+  @RatOrd.log2_5_bounds_correct,
+  @RatOrd.rat_cmp_correct,
+  @DyRound.dround_width,
+  @DyRound.encl_round_width,
+  @DyRound.round_correct,
+  @DyRound.is_zero_correct,
+  @DyRound.neg_correct,
+  @DyRound.shl_correct,
+  @DyRound.cmp_abs_correct,
+  @DyRound.cmp_correct,
+  @DyRound.dmin_correct,
+  @DyRound.dmax_correct,
+  @DyConv.from_f64_correct,
+  @DyConv.to_f64_correct,
+  @DyIsqrt.isqrt_correct,
+  @DyOps.add_correct,
+  @DyOps.sub_correct,
+  @DyOps.mul_correct,
+  @DyOps.mul_u64_correct,
+  @DyOps.div_u64_correct,
+  @DyOps.div_u64_zero,
+  @DyOps.div_correct,
+  @DyOps.div_zero,
+  @DyOps.sqrt_correct,
+  @DyOps.sqrt_neg,
+  @DyDriver.encl_point_correct,
+  @DyDriver.encl_neg_correct,
+  @DyDriver.encl_add_correct,
+  @DyDriver.encl_sub_correct,
+  @DyDriver.encl_mul_correct,
+  @DyDriver.encl_div_correct,
+  @DyDriver.encl_div_zero,
+  @DyDriver.encl_sqrt_correct,
+  @DyDriver.encl_sqrt_neg,
+  @DyDriver.encl_mul_u64_correct,
+  @DyDriver.encl_div_u64_correct,
+  @DyDriver.encl_shl_correct,
+  @DyDriver.encl_add_width,
+  @DyDriver.encl_sub_width,
+  @DyDriver.ziv_strict_correct,
+  @DyDriver.ziv_strict_ziv,
+  @DyDriver.ziv_side,
+  @DyDriver.ziv_at_passes,
+  @DyConst.ln2_correct,
+  @DyConst.ln10_correct,
+  @DyConstPi.pi_correct,
+  @FastRound.two_prod_err_fma_eq,
+  @FastRound.round_dir_correct,
+  @FastRound.round_near_correct,
+  @FastExpTables.t1_correct,
+  @FastExpTables.t2_correct,
+  @FastExpTables.c1_exact,
+  @FastExpTables.c12_correct,
+  @FastExpTables.inv_correct,
+  @FastExpTables.p3_correct,
+  @FastExpTables.p4_correct,
+  @FastExpTables.ln2_dd_correct,
+  @FastExpTables.ln10_dd_correct,
+  @FastExpReduce.fast_exp_reduce,
+  @FastExpCore.fast_exp_correct,
+  @FastExpCore.fast_exp_fma,
+  @FastExp.fast_exp_dir_correct,
+  @FastExp.fast_exp_near_correct,
+  @FastExp.fast_exp_dir_fma,
+  @FastExp.fast_exp_near_fma,
+  @FastExp.fast_exp2_dir_correct,
+  @FastExp.fast_exp2_near_correct,
+  @FastExp.fast_exp2_dir_fma,
+  @FastExp.fast_exp2_near_fma,
+  @FastExp.fast_exp10_dir_correct,
+  @FastExp.fast_exp10_near_correct,
+  @FastExp.fast_exp10_dir_fma,
+  @FastExp.fast_exp10_near_fma,
+  @FastRoundErr.two_sum_correct,
+  @FastRoundErr.normalize_correct,
+  @FastRoundErr.round_dir_err_correct,
+  @FastRoundErr.round_near_err_correct,
+  @FastRoundSub.round_dir_sub_correct,
+  @FastRoundSub.round_near_sub_correct,
+  @FastRoundWide.round_dir_wide_correct,
+  @FastRoundWide.round_near_wide_correct,
+  @FastRoundWide.round_dir_err_wide_correct,
+  @FastRoundWide.round_near_err_wide_correct,
+  @FastRoundWide.round_dir_err_normal_correct,
+  @FastRoundWide.round_near_err_normal_correct,
+  @FastRoundWideErr.round_dir_sub_err_correct,
+  @FastRoundWideErr.round_near_sub_err_correct,
+  @FastRoundWideErr.round_dir_wide_err_correct,
+  @FastRoundWideErr.round_near_wide_err_correct,
+  @FastExpEdge.fast_exp_edge_in,
+  @FastExpEdge.fast_exp_edge_correct,
+  @FastExpEdge.fast_exp_edge_fma,
+  @FastExpByEdge.fe_by_edge_correct,
+  @FastExpByEdge.fe_by_edge_fma,
+  @FastDiv.dd_div_correct,
+  @FastDiv.dd_div_fma,
+  @FastHypPoly.sinh_poly_correct,
+  @FastCoshPoly.cosh_poly_correct,
+  @FastHypPoly.sinh_poly_fma,
+  @FastCoshPoly.cosh_poly_fma,
+  @FastHypPos.fast_sinh_pos_correct,
+  @FastCoshPos.fast_cosh_pos_correct,
+  @FastHypPos.fast_sinh_pos_fma,
+  @FastCoshPos.fast_cosh_pos_fma,
+  @FastTanhPos.fast_tanh_pos_correct,
+  @FastTanhPos.fast_tanh_pos_fma,
+  @FastHyp.fast_sinh_dir_correct,
+  @FastHyp.fast_sinh_near_correct,
+  @FastHyp.fast_sinh_dir_fma,
+  @FastHyp.fast_sinh_near_fma,
+  @FastHyp.fast_cosh_dir_correct,
+  @FastHyp.fast_cosh_near_correct,
+  @FastHyp.fast_cosh_dir_fma,
+  @FastHyp.fast_cosh_near_fma,
+  @FastHyp.fast_tanh_dir_correct,
+  @FastHyp.fast_tanh_near_correct,
+  @FastHyp.fast_tanh_dir_fma,
+  @FastHyp.fast_tanh_near_fma,
+  @FastSign.round_dir_signed_correct,
+  @FastSign.round_near_signed_correct,
+  @FastSign.round_dir_signed_branch_correct,
+  @FastSign.round_near_signed_branch_correct,
+  @FastLogTables.ln2h_exact,
+  @FastLogTables.ln2_split_correct,
+  @FastLogTables.lg2h_exact,
+  @FastLogTables.lg2_split_correct,
+  @FastLogTables.c2_correct,
+  @FastLogTables.c10_correct,
+  @FastLogTables.ltbl_correct,
+  @FastLogTaylor.log1p_taylor,
+  @FastLogTaylor.log1p_shift,
+  @FastLogHorner.log1p_horner_correct,
+  @FastLogPoly.log1p_poly_correct,
+  @FastLogPoly.log1p_poly_fma,
+  @FastLogReduce.ln_split_correct,
+  @FastLogReduce.ln_z_exact,
+  @FastLogReduce.ln_z_fma,
+  @FastLogCore.ln_core_correct,
+  @FastLogCore.ln_core_fma,
+  @FastLogNorm.normalize_correct,
+  @FastLogNorm.ln_f64_ne1,
+  @FastLogLn.fast_ln_correct,
+  @FastLogBy.fast_log2_correct,
+  @FastLogBy.fast_log10_correct,
+  @FastLog.fast_ln_dir_correct,
+  @FastLog.fast_ln_near_correct,
+  @FastLog.fast_ln_dir_fma,
+  @FastLog.fast_ln_near_fma,
+  @FastLog.fast_log2_dir_correct,
+  @FastLog.fast_log2_near_correct,
+  @FastLog.fast_log2_dir_fma,
+  @FastLog.fast_log2_near_fma,
+  @FastLog.fast_log10_dir_correct,
+  @FastLog.fast_log10_near_correct,
+  @FastLog.fast_log10_dir_fma,
+  @FastLog.fast_log10_near_fma,
+  @FastLog.fast_ln_one,
+  @FastLog.fast_log2_one,
+  @FastTrigTables.sc_correct,
+  @FastTrigTables.fast_trig_consts,
+  @FastTrigReduce.fast_reduce_correct,
+  @FastTrigBigInt.inv2pi_bounds,
+  @FastTrigBig.fast_reduce_big_correct,
+  @FastTrigBig.fast_reduce_big_fma,
+  @FastTrigSC.fast_sc_correct,
+  @FastTrigSC.fast_sc_fma,
+  @FastTrigGappa.cm_gappa,
+  @FastTrigGappa.s3_gappa,
+  @FastTrigGappa.poly_cm_gappa,
+  @FastTrigGappa.poly_s3_gappa,
+  @FastTrigEval.fast_eval_correct,
+  @FastTrigEval.fast_eval_fma,
+  @FastTrigEval.fast_sin0_correct,
+  @FastTrigEval.fast_cos0_correct,
+  @FastTrigDiv.fast_div_correct,
+  @FastTrigDiv.fast_div_fma,
+  @FastTrigRound.fast_round_dir_correct,
+  @FastTrigRound.fast_round_dir_branch_correct,
+  @FastTrigRound.fast_round_near_correct,
+  @FastTrigCore.fast_sin_correct,
+  @FastTrigCore.fast_cos_correct,
+  @FastTrigCore.fast_tan_correct,
+  @FastTrigCore.fast_sin_fma,
+  @FastTrigCore.fast_cos_fma,
+  @FastTrigCore.fast_tan_fma,
+  @FastTrig.fast_sin_dir_correct,
+  @FastTrig.fast_sin_near_correct,
+  @FastTrig.fast_sin_dir_fma,
+  @FastTrig.fast_sin_near_fma,
+  @FastTrig.fast_cos_dir_correct,
+  @FastTrig.fast_cos_near_correct,
+  @FastTrig.fast_cos_dir_fma,
+  @FastTrig.fast_cos_near_fma,
+  @FastTrig.fast_tan_dir_correct,
+  @FastTrig.fast_tan_near_correct,
+  @FastTrig.fast_tan_dir_fma,
+  @FastTrig.fast_tan_near_fma,
+  @FastTrigBandRed.band_consts,
+  @FastTrigBandRed.fast_band_reduce_correct,
+  @FastTrigBandRed.fast_band_reduce_fma,
+  @FastTrigBandBig.fast_reduce_band_big_correct,
+  @FastTrigBandBig.fast_reduce_band_big_fma,
+  @FastTrigBandEval.band_sin_correct,
+  @FastTrigBandEval.band_cos_correct,
+  @FastTrigBandEval.band_eval_correct,
+  @FastTrigBandDiv.band_div_correct,
+  @FastTrigBandDiv.band_div_fma,
+  @FastTrigBandEval.band_tan_correct,
+  @FastTrigBandEval.band_tan_fma,
+  @FastTrigOne.sin_not_one,
+  @FastTrigOne.cos_not_one,
+  @FastTrigOne.fast_one_dir_correct,
+  @FastPowTaylor.log1p_shift2,
+  @FastPowHorner.log1p_horner4_correct,
+  @FastPowCube.log1p_cube_correct,
+  @FastPowCube.log1p_cube_fma,
+  @FastPowPoly.log1p_poly_acc_correct,
+  @FastPowPoly.log1p_poly_acc_fma,
+  @FastPowCore.ln_core_acc_correct,
+  @FastPowCore.ln_core_acc_fma,
+  @FastPowLn.ln_acc_correct,
+  @FastPowLn.ln_acc_fma,
+  @FastPowMul.fast_pow_mul,
+  @FastPowMul.fast_pow_mul_one,
+  @FastPowMul.fast_pow_mul_wide,
+  @FastPowRules.fast_pow_overflow,
+  @FastPowRules.fast_pow_underflow,
+  @FastPow.fast_pow_correct,
+  @FastPow.fast_pow_edge_correct,
+  @FastPow.fast_pow_dir_correct,
+  @FastPow.fast_pow_near_correct,
+  @FastPow.fast_pow_dir_fma,
+  @FastPow.fast_pow_near_fma,
+  @FastPowiLoop.small_loop_correct,
+  @FastPowiLoop.small_loop_fma,
+  @FastPowi.pown_small_correct,
+  @FastPowi.pown_small_dir_correct,
+  @FastPowi.pown_small_near_correct,
+  @FastPowi.pown_small_fma,
+  @FastPowi.pown_small_dir_fma,
+  @FastPowi.pown_small_near_fma,
+  @AccPowTables.acc_ln_correct,
+  @AccPowTables.exp_hi_correct,
+  @AccPowTables.exp_lo_correct,
+  @AccPowTables.ln2_acc_bounds,
+  @AccPowLn.acc_t_correct,
+  @AccPowExp.acc_exp_correct,
+  @AccPow.acc_pow_correct,
+  @AccPow.acc_pow_dir_correct,
+  @AccPow.acc_pow_near_correct,
+  @FastDdSqrt.dd_sqrt_correct,
+  @FastDdSqrt.dd_sqrt_fma,
+  @FastDdSqrt.stage0_sqrt_correct,
+  @FastDdSqrt.stage0_sqrt_fma,
+  @FastLogDd.fast_ln_dd_correct,
+  @FastLogDd.fast_ln_dd_fma,
+  @AsinhTaylor.asinh_taylor9,
+  @AsinhTaylor.asinh_taylor15,
+  @FastAhypOdd.asinh_odd_correct,
+  @FastAhypOdd.atanh_odd_correct,
+  @FastAhypNear1.acosh_asinh_half,
+  @FastAhypNear1.acosh_near1_correct,
+  @FastAhypNear1.acosh_near1_fma,
+  @FastAhypAsinh.fast_asinh_pos_correct,
+  @FastAhypAsinh.fast_asinh_pos_fma,
+  @FastAhypAcosh.fast_acosh_correct,
+  @FastAhypAcosh.fast_acosh_fma,
+  @FastAhypAtanh.fast_atanh_pos_correct,
+  @FastAhypAtanh.fast_atanh_pos_fma,
+  @FastAhyp.fast_asinh_dir_correct,
+  @FastAhyp.fast_asinh_near_correct,
+  @FastAhyp.fast_asinh_dir_fma,
+  @FastAhyp.fast_asinh_near_fma,
+  @FastAhyp.fast_acosh_dir_correct,
+  @FastAhyp.fast_acosh_near_correct,
+  @FastAhyp.fast_acosh_dir_fma,
+  @FastAhyp.fast_acosh_near_fma,
+  @FastAhyp.fast_atanh_dir_correct,
+  @FastAhyp.fast_atanh_near_correct,
+  @FastAhyp.fast_atanh_dir_fma,
+  @FastAhyp.fast_atanh_near_fma,
+  @FastAhyp.fast_asinh_correct,
+  @FastAhyp.fast_atanh_correct,
+  @FastAhyp.fast_acosh_one,
+  @FastAtanTables.fast_atan_table_correct,
+  @FastAtanTables.fast_pio2_correct,
+  @FastAtanTables.fast_atan_consts,
+  @FastAtanPoly.fast_atan_poly_correct,
+  @FastAtanPoly.fast_atan_poly_fma,
+  @FastAtanCore.fast_atan_core_correct,
+  @FastAtanCore.fast_atan_core_fma,
+  @FastAtan1Quot.fast_quot_correct,
+  @FastAtan1Quot.fast_quot_fma,
+  @FastAtan1Quot.fast_recip_correct,
+  @FastAtan1Quot.fast_recip_fma,
+  @FastAtan1.fast_atan1_correct,
+  @FastAtan1.fast_atan1_fma,
+  @FastAtanAsm.octant_bound,
+  @FastAtanAsm.pio2_add_wide,
+  @FastAtanAsm.octant_wide,
+  @FastAtan.fast_atan_pos_correct,
+  @FastAtan.fast_atan2_pos_correct,
+  @FastAtan.fast_atan_pos_fma,
+  @FastAtan.fast_atan2_pos_fma,
+  @FastAtan.fast_atan_pos1_correct,
+  @FastAtan.fast_atan2_pos1_correct,
+  @FastAtan.fast_atan_pos1_fma,
+  @FastAtan.fast_atan2_pos1_fma,
+  @FastAtan.fast_atan_dir_correct,
+  @FastAtan.fast_atan_near_correct,
+  @FastAtan.fast_atan_dir_fma,
+  @FastAtan.fast_atan_near_fma,
+  @FastAtan.fast_atan2_dir_correct,
+  @FastAtan.fast_atan2_near_correct,
+  @FastAtan.fast_atan2_dir_fma,
+  @FastAtan.fast_atan2_near_fma,
+  @FastAtanIndex.fast_atan_index,
+  @FastAtanIndex.fast_atan_pos_arg,
+  @FastAtanIndex.fast_atan2_pos_arg,
+  @FastAtanIndex.fast_asin_atan_arg,
+  @AtanExactDiv.exact_div_correct,
+  @AtanExactDiv.exact_div_fma,
+  @AtanPiConst.pi_bounds_correct,
+  @AtanPiConst.pi_const_rounds,
+  @AtanPiConst.pi_const_near,
+  @AsinSeries.asin_poly_bounds,
+  @AsinSeries.asin_poly_lipschitz,
+  @AsinSeries.acos_half,
+  @FastAsinTable.asin_coef_facts,
+  @FastAsinTable.asin_table_close,
+  @FastAsinPolyGappa.asin_fl_gappa,
+  @FastAsinPolyTail.tail_correct,
+  @FastAsinPolyTail.tail_fma,
+  @FastAsinPolyRed.reduce_B,
+  @FastAsinPolyB.case_B,
+  @FastAsinPoly.fast_asin_poly_correct,
+  @FastAsinPoly.fast_asin_poly_fma,
+  @FastAsin.fast_asin_pos_correct,
+  @FastAsin.fast_acos_val_correct,
+  @FastAsin.fast_asin_pos_fma,
+  @FastAsin.fast_acos_val_fma,
+  @FastAsin.fast_asin_pos0_correct,
+  @FastAsin.fast_acos_val0_correct,
+  @FastAsin.fast_asin_pos0_fma,
+  @FastAsin.fast_acos_val0_fma,
+  @FastAsin.fast_asin_dir_correct,
+  @FastAsin.fast_asin_near_correct,
+  @FastAsin.fast_asin_dir_fma,
+  @FastAsin.fast_asin_near_fma,
+  @FastAsin.fast_acos_dir_correct,
+  @FastAsin.fast_acos_near_correct,
+  @FastAsin.fast_acos_dir_fma,
+  @FastAsin.fast_acos_near_fma,
+  @FastAsinIndex.fast_asin_index,
+  @DyExpRules.near_one_fma_eq,
+  @DyExp.exp_dir_correct,
+  @DyExp.exp_dir_side,
+  @DyExp.exp_dir_strict,
+  @DyExp.exp2_dir_correct,
+  @DyExp.exp2_dir_side,
+  @DyExp.exp2_dir_strict,
+  @DyExp.exp2_int_rule,
+  @DyExp.exp10_dir_correct,
+  @DyExp.exp10_dir_side,
+  @DyExp.exp10_dir_strict,
+  @DyHyp.sinh_dir_correct,
+  @DyHyp.sinh_dir_side,
+  @DyHyp.sinh_dir_strict,
+  @DyHyp.cosh_dir_correct,
+  @DyHyp.cosh_dir_side,
+  @DyHyp.cosh_dir_strict,
+  @DyHyp.cosh_tiny_near_one,
+  @DyHyp.tanh_dir_correct,
+  @DyHyp.tanh_dir_side,
+  @DyHyp.tanh_dir_strict,
+  @DyLog.ln_dir_correct,
+  @DyLog.ln_dir_side,
+  @DyLog.ln_dir_strict,
+  @DyLog.log2_dir_correct,
+  @DyLog.log2_dir_side,
+  @DyLog.log2_dir_strict,
+  @DyLog.log2_pow2_spec,
+  @DyLog.log10_dir_correct,
+  @DyLog.log10_dir_side,
+  @DyLog.log10_dir_strict,
+  @DyLogHyp.asinh_dir_correct,
+  @DyLogHyp.asinh_dir_side,
+  @DyLogHyp.asinh_dir_strict,
+  @DyLogHyp.acosh_dir_correct,
+  @DyLogHyp.acosh_dir_side,
+  @DyLogHyp.acosh_dir_strict,
+  @DyLogHyp.atanh_dir_correct,
+  @DyLogHyp.atanh_dir_side,
+  @DyLogHyp.atanh_dir_strict,
+  @DyAtan.atan_dir_correct,
+  @DyAtan.atan_dir_side,
+  @DyAtan.atan_dir_strict,
+  @DyAtan.atan2_dir_correct,
+  @DyAtan.atan2_dir_side,
+  @DyAtan.atan2_dir_strict,
+  @DyAsin.asin_dir_correct,
+  @DyAsin.asin_dir_side,
+  @DyAsin.asin_dir_strict,
+  @DyAsin.acos_dir_correct,
+  @DyAsin.acos_dir_side,
+  @DyAsin.acos_dir_strict,
+  @DyAtanEnclSome.terms_div_pos,
+  @DyAtanSome.atan_dir_some,
+  @DyAtanSome.atan_near_some,
+  @DyAtanSome.atan2_dir_some,
+  @DyAtanSome.atan2_near_some,
+  @DyAsinSome.asin_dir_some,
+  @DyAsinSome.asin_near_some,
+  @DyAsinSome.acos_dir_some,
+  @DyAsinSome.acos_near_some,
+  @DyWidth.encl_point_width,
+  @DyWidth.encl_point_amax,
+  @DyWidth.encl_neg_width,
+  @DyWidth.encl_neg_amax,
+  @DyWidth.encl_add_width_amax,
+  @DyWidth.encl_add_amax,
+  @DyWidth.encl_sub_width_amax,
+  @DyWidth.encl_sub_amax,
+  @DyWidth.encl_mul_width,
+  @DyWidth.encl_mul_amax,
+  @DyWidth.encl_div_width,
+  @DyWidth.encl_div_amax,
+  @DyWidth.encl_sqrt_width,
+  @DyWidth.encl_sqrt_amax,
+  @DyWidth.encl_mul_u64_width,
+  @DyWidth.encl_mul_u64_amax,
+  @DyWidth.encl_div_u64_width,
+  @DyWidth.encl_div_u64_amax,
+  @DyWidth.encl_shl_width,
+  @DyWidth.encl_shl_amax,
+  @DyPiWidth.pi_width,
+  @DyAtanEvWidth.ev_atan_width,
+  @DyAtanEvWidth.ev_atan2_width,
+  @DyAsinEvWidth.ev_asin_width,
+  @DyAsinEvWidth.ev_acos_width,
+  @DyZivGap.ziv_at_passes_gap,
+  @DyZivGap.ziv_near_at_passes_gap,
+  @DyTrig.sin_dir_correct,
+  @DyTrig.sin_dir_side,
+  @DyTrig.sin_dir_strict,
+  @DyTrig.cos_dir_correct,
+  @DyTrig.cos_dir_side,
+  @DyTrig.cos_dir_strict,
+  @DyTrig.tan_dir_correct,
+  @DyTrig.tan_dir_side,
+  @DyTrig.tan_dir_strict,
+  @DyPow.pow_dir_correct,
+  @DyPow.pow_dir_side,
+  @DyPow.pow_dir_strict,
+  @DyPown.pown_dir_correct,
+  @DyPown.pown_dir_side,
+  @DyPown.pown_dir_strict,
+  @DyPow.pow_dir_exact,
+  @DyPowMaybe.maybe_exact_complete,
+  @DyPown.pown_dir_exact,
+  @PowFactor.pow2_rational,
+  @PowFactor.pow10_rational,
+  @ExpIrrational.exp_irrational,
+  @CosIrrational.cos_irrational,
+  @DyExactDriver.ziv_at_exact_zero,
+  @DyExactDriver.ziv_strict_exact_zero,
+  @DyExactDriver.ziv_exact_zero,
+  @DyExactDriver.f64_rational,
+  @DyExactDriver.f64_pow2,
+  @DyExactDriver.f64_pow10,
+  @DyExpPoint.ev_exp2_exact,
+  @DyLogSeries.atanh_series_zero,
+  @DyLogSeries.reduce_pow2,
+  @DyLogPoint.ev_ln_one,
+  @DyLogPoint.ev_log2_exact,
+  @DyLogPoint.ev_acosh_one,
+  @DyAtanExact.ev_acos_one,
+  @DyExpExact.exp_dir_exact_with,
+  @DyExpExact.exp_dir_exact,
+  @DyExpExact.exp2_dir_exact_with,
+  @DyExpExact.exp2_dir_exact,
+  @DyExpExact.exp10_dir_exact_with,
+  @DyExpExact.exp10_dir_exact,
+  @DyExpExact.sinh_dir_exact_with,
+  @DyExpExact.sinh_dir_exact,
+  @DyExpExact.cosh_dir_exact_with,
+  @DyExpExact.cosh_dir_exact,
+  @DyExpExact.tanh_dir_exact_with,
+  @DyExpExact.tanh_dir_exact,
+  @DyLogExact.ln_dir_exact_with,
+  @DyLogExact.ln_dir_exact,
+  @DyLogExact.log2_dir_exact_with,
+  @DyLogExact.log2_dir_exact,
+  @DyLogExact.log10_dir_exact_with,
+  @DyLogExact.log10_dir_exact,
+  @DyLogExact.asinh_dir_exact_with,
+  @DyLogExact.asinh_dir_exact,
+  @DyLogExact.acosh_dir_exact_with,
+  @DyLogExact.acosh_dir_exact,
+  @DyLogExact.atanh_dir_exact_with,
+  @DyLogExact.atanh_dir_exact,
+  @DyAtanExact.atan_dir_exact_with,
+  @DyAtanExact.atan_dir_exact,
+  @DyAtanExact.asin_dir_exact_with,
+  @DyAtanExact.asin_dir_exact,
+  @DyAtanExact.acos_dir_exact_with,
+  @DyAtanExact.acos_dir_exact,
+  @DyAtanExact.atan2_dir_exact_with,
+  @DyAtanExact.atan2_dir_exact,
+  @DyTrigExact.sin_dir_exact_with,
+  @DyTrigExact.sin_dir_exact,
+  @DyTrigExact.cos_dir_exact_with,
+  @DyTrigExact.cos_dir_exact,
+  @DyTrigExact.tan_dir_exact_with,
+  @DyTrigExact.tan_dir_exact,
+  @DyPoint.k_exp_c,
+  @DyPoint.k_exp2_c,
+  @DyPoint.k_exp10_c,
+  @DyPoint.k_sinh_c,
+  @DyPoint.k_cosh_c,
+  @DyPoint.k_tanh_c,
+  @DyPoint.k_ln_c,
+  @DyPoint.k_log2_c,
+  @DyPoint.k_log10_c,
+  @DyPoint.k_asinh_c,
+  @DyPoint.k_acosh_c,
+  @DyPoint.k_atanh_c,
+  @DyPoint.k_atan_c,
+  @DyPoint.k_asin_c,
+  @DyPoint.k_acos_c,
+  @DyPoint.k_atan2_c,
+  @DyPoint.k_sin_c,
+  @DyPoint.k_cos_c,
+  @DyPoint.k_tan_c,
+  @DyPoint.k_cbrt_some,
+  @DyPoint.k_hypot_some,
+  @DyPoint.k_cbrt_c,
+  @DyPoint.k_hypot_c,
+  @DyPoint.k_pow_c,
+  @DyPoint.k_pown_c,
+  @DyPoint.kernel_exp_correct,
+  @DyPoint.kernel_exp2_correct,
+  @DyPoint.kernel_exp10_correct,
+  @DyPoint.kernel_sinh_correct,
+  @DyPoint.kernel_cosh_correct,
+  @DyPoint.kernel_tanh_correct,
+  @DyPoint.kernel_ln_correct,
+  @DyPoint.kernel_log2_correct,
+  @DyPoint.kernel_log10_correct,
+  @DyPoint.kernel_asinh_correct,
+  @DyPoint.kernel_acosh_correct,
+  @DyPoint.kernel_atanh_correct,
+  @DyPoint.kernel_atan_correct,
+  @DyPoint.kernel_asin_correct,
+  @DyPoint.kernel_acos_correct,
+  @DyPoint.kernel_atan2_correct,
+  @DyPoint.kernel_sin_correct,
+  @DyPoint.kernel_cos_correct,
+  @DyPoint.kernel_tan_correct,
+  @DyPoint.kernel_cbrt_correct,
+  @DyPoint.kernel_hypot_correct,
+  @DyPoint.kernel_pow_correct,
+  @DyPoint.kernel_pown_correct,
+  @DyPointDec.kernel_dec_exp_correct,
+  @DyPointDec.kernel_dec_exp2_correct,
+  @DyPointDec.kernel_dec_exp10_correct,
+  @DyPointDec.kernel_dec_sinh_correct,
+  @DyPointDec.kernel_dec_tanh_correct,
+  @DyPointDec.kernel_dec_cosh_correct,
+  @DyPointDec.kernel_dec_ln_correct,
+  @DyPointDec.kernel_dec_log2_correct,
+  @DyPointDec.kernel_dec_log10_correct,
+  @DyPointDec.kernel_dec_asinh_correct,
+  @DyPointDec.kernel_dec_acosh_correct,
+  @DyPointDec.kernel_dec_atanh_correct,
+  @DyPointDec.kernel_dec_atan_correct,
+  @DyPointDec.kernel_dec_asin_correct,
+  @DyPointDec.kernel_dec_acos_correct,
+  @DyPointDec.kernel_dec_atan2_correct,
+  @DyPointDec.kernel_dec_cbrt_correct,
+  @DyPointDec.kernel_dec_hypot_correct,
+  @DyPointDec.kernel_dec_sin_correct,
+  @DyPointDec.kernel_dec_cos_correct,
+  @DyPointDec.kernel_dec_tan_correct,
+  @DyPointDec.kernel_dec_pow_correct,
+  @DyPointDec.kernel_dec_pown_correct,
+  @KahanMcDonald.km_distance,
+  @DyTrigPos.sin_dir_sign,
+  @DyTrigPos.cos_dir_sign,
+  @DyTrigPos.tan_div_pos,
+  @SideTight.acos_c_s,
+  @SideTight.acosh_c_s,
+  @SideTight.asin_c_s,
+  @SideTight.asinh_c_s,
+  @SideTight.atan_c_s,
+  @SideTight.atan2_c_s,
+  @SideTight.atanh_c_s,
+  @SideTight.cos_c_s,
+  @SideTight.cosh_c_s,
+  @SideTight.exp_c_s,
+  @SideTight.exp10_c_s,
+  @SideTight.exp2_c_s,
+  @SideTight.ln_c_s,
+  @SideTight.log10_c_s,
+  @SideTight.log2_c_s,
+  @SideTight.pow_c_s,
+  @SideTight.pown_c_s,
+  @SideTight.sin_c_s,
+  @SideTight.sinh_c_s,
+  @SideTight.tan_c_s,
+  @SideTight.tanh_c_s,
+  @SideTheorems.exp_encloses_side,
+  @SideTheorems.exp2_encloses_side,
+  @SideTheorems.exp10_encloses_side,
+  @SideTheorems.sinh_encloses_side,
+  @SideTheorems.tanh_encloses_side,
+  @SideTheorems.ln_encloses_side,
+  @SideTheorems.log2_encloses_side,
+  @SideTheorems.log10_encloses_side,
+  @SideTheorems.asinh_encloses_side,
+  @SideTheorems.acosh_encloses_side,
+  @SideTheorems.atanh_encloses_side,
+  @SideTheorems.atan_encloses_side,
+  @SideTheorems.asin_encloses_side,
+  @SideTheorems.acos_encloses_side,
+  @SideTheorems.cosh_encloses_side,
+  @SideTheorems.atan2_encloses_side,
+  @SideTheorems.sin_encloses_side,
+  @SideTheorems.cos_encloses_side,
+  @SideTheorems.tan_encloses_side,
+  @SideTheorems.pow_encloses_side,
+  @SideTheorems.pown_encloses_side,
+  @DyPointSide.k_exp_rust_s,
+  @DyPointSide.k_exp2_rust_s,
+  @DyPointSide.k_exp10_rust_s,
+  @DyPointSide.k_sinh_rust_s,
+  @DyPointSide.k_cosh_rust_s,
+  @DyPointSide.k_tanh_rust_s,
+  @DyPointSide.k_ln_rust_s,
+  @DyPointSide.k_log2_rust_s,
+  @DyPointSide.k_log10_rust_s,
+  @DyPointSide.k_asinh_rust_s,
+  @DyPointSide.k_acosh_rust_s,
+  @DyPointSide.k_atanh_rust_s,
+  @DyPointSide.k_atan_rust_s,
+  @DyPointSide.k_asin_rust_s,
+  @DyPointSide.k_acos_rust_s,
+  @DyPointSide.k_atan2_rust_s,
+  @DyPointSide.k_pow_rust_s,
+  @DyPointSide.k_pown_rust_s,
+  @DyPointSide.k_sin_rust_s,
+  @DyPointSide.k_cos_rust_s,
+  @DyPointSide.k_tan_rust_s,
+  @DyPointSide.kernel_exp_encloses,
+  @DyPointSide.kernel_exp2_encloses,
+  @DyPointSide.kernel_exp10_encloses,
+  @DyPointSide.kernel_sinh_encloses,
+  @DyPointSide.kernel_tanh_encloses,
+  @DyPointSide.kernel_ln_encloses,
+  @DyPointSide.kernel_log2_encloses,
+  @DyPointSide.kernel_log10_encloses,
+  @DyPointSide.kernel_asinh_encloses,
+  @DyPointSide.kernel_acosh_encloses,
+  @DyPointSide.kernel_atanh_encloses,
+  @DyPointSide.kernel_atan_encloses,
+  @DyPointSide.kernel_asin_encloses,
+  @DyPointSide.kernel_acos_encloses,
+  @DyPointSide.kernel_cosh_encloses,
+  @DyPointSide.kernel_atan2_encloses,
+  @DyPointSide.kernel_sin_encloses,
+  @DyPointSide.kernel_cos_encloses,
+  @DyPointSide.kernel_tan_encloses,
+  @DyPointSide.kernel_pow_encloses,
+  @DyPointSide.kernel_pown_encloses,
+  @DyPointSide.kernel_cbrt_encloses,
+  @DyPointSide.kernel_hypot_encloses,
+  @DyDriverNear.ziv_near_strict_correct,
+  @DyDriverNear.ziv_near_cap_round,
+  @DyExpNear.exp_near_correct,
+  @DyExpNear.exp_near_strict,
+  @DyExpNear.exp2_near_correct,
+  @DyExpNear.exp2_near_strict,
+  @DyExpNear.exp10_near_correct,
+  @DyExpNear.exp10_near_strict,
+  @DyExpNear.sinh_near_correct,
+  @DyExpNear.sinh_near_strict,
+  @DyExpNear.cosh_near_correct,
+  @DyExpNear.cosh_near_strict,
+  @DyExpNear.tanh_near_correct,
+  @DyExpNear.tanh_near_strict,
+  @DyLogNear.ln_near_correct,
+  @DyLogNear.ln_near_strict,
+  @DyLogNear.log2_near_correct,
+  @DyLogNear.log2_near_strict,
+  @DyLogNear.log10_near_correct,
+  @DyLogNear.log10_near_strict,
+  @DyLogNear.asinh_near_correct,
+  @DyLogNear.asinh_near_strict,
+  @DyLogNear.acosh_near_correct,
+  @DyLogNear.acosh_near_strict,
+  @DyLogNear.atanh_near_correct,
+  @DyLogNear.atanh_near_strict,
+  @DyAtanNear.atan_near_correct,
+  @DyAtanNear.atan_near_strict,
+  @DyAtanNear.asin_near_correct,
+  @DyAtanNear.asin_near_strict,
+  @DyAtanNear.acos_near_correct,
+  @DyAtanNear.acos_near_strict,
+  @DyAtanNear.atan2_near_correct,
+  @DyAtanNear.atan2_near_strict,
+  @DyTrigNear.sin_near_correct,
+  @DyTrigNear.sin_near_strict,
+  @DyTrigNear.cos_near_correct,
+  @DyTrigNear.cos_near_strict,
+  @DyTrigNear.tan_near_correct,
+  @DyTrigNear.tan_near_strict,
+  @DyPowNear.pow_near_correct,
+  @DyPowNear.pow_near_strict,
+  @DyPowNear.pown_near_correct,
+  @DyPowNear.pown_near_strict,
+  @DyPowNearExact.exact_near_complete,
+  @DyPowNear.pow_near_midpoint,
+  @CrPow.cr_pow_dir_neg,
+  @CrPow.cr_pow_dir_dom,
+  @CrPow.cr_pow_dir_strict,
+  @CrPow.cr_pow_near_neg,
+  @CrPow.cr_pow_near_dom,
+  @CrPow.cr_pow_near_strict,
+  @RootReal.Rcbrt_cube,
+  @RootReal.Rcbrt_unique,
+  @RootReal.Rcbrt_lt,
+  @RootReal.Rcbrt_opp,
+  @RootReal.hypot_cut,
+  @RootRound.odd_correct,
+  @RootRound.odd_window_dir,
+  @RootRound.odd_window_near,
+  @DyIcbrt.icbrt_correct,
+  @FastCbrtNewton.cbrt_newton,
+  @FastCbrtNewton.cbrt_step_err,
+  @FastCbrtStep.cbrt_step_correct,
+  @FastCbrtStep.cbrt_step_fma,
+  @FastCbrtReduce.cbrt_split_bits,
+  @FastCbrtReduce.cbrt_zz_rr,
+  @FastCbrt.fast_cbrt_correct,
+  @FastCbrt.cbrt_exact_correct,
+  @FastCbrt.fast_cbrt_dir_correct,
+  @FastCbrt.fast_cbrt_near_correct,
+  @FastCbrt.fast_cbrt_dir_fma,
+  @FastCbrt.fast_cbrt_near_fma,
+  @FastHypotFar.hypot_far_dir,
+  @FastHypotFar.hypot_far_near,
+  @FastHypotSum.hypot_sum_sq_correct,
+  @FastHypotSum.hypot_sum_sq_fma,
+  @FastHypotDd.hypot_dd_correct,
+  @FastHypotDd.hypot_dd_fma,
+  @FastHypot.hypot_exact_correct,
+  @FastHypot.fast_hypot_dir_correct,
+  @FastHypot.fast_hypot_near_correct,
+  @FastHypot.fast_hypot_dir_fma,
+  @FastHypot.fast_hypot_near_fma,
+  @DyCbrt.cbrt_dir_correct,
+  @DyCbrt.cbrt_near_correct,
+  @DyCbrt.cbrt_special,
+  @DyHypotExact.hypot_exact_branch,
+  @DyHypotOdd.hypot_odd_correct,
+  @DyHypot.hypot_dir_correct,
+  @DyHypot.hypot_near_correct,
+  @DyHypot.hypot_inf,
+  @DyHypot.hypot_nan,
+  @DyHypot.hypot_zeros,
+  @CrRoot.cr_sqrt_dir_correct,
+  @CrRoot.cr_sqrt_rn_correct,
+  @CrRoot.cr_sqrt_zero,
+  @CrRoot.cr_sqrt_inf,
+  @CrRoot.cr_sqrt_nan,
+  @E_tightest,
+  @FRAC_1_PI_tightest,
+  @FRAC_1_SQRT_2_tightest,
+  @FRAC_2_PI_tightest,
+  @FRAC_2_SQRT_PI_tightest,
+  @FRAC_PI_2_tightest,
+  @FRAC_PI_3_tightest,
+  @FRAC_PI_4_tightest,
+  @FRAC_PI_6_tightest,
+  @FRAC_PI_8_tightest,
+  @LN_10_tightest,
+  @LN_2_tightest,
+  @LOG10_2_tightest,
+  @LOG10_E_tightest,
+  @LOG2_10_tightest,
+  @LOG2_E_tightest,
+  @PI_tightest,
+  @SQRT_2_tightest,
+  @TAU_tightest,
+  @com_strongest0,
+  @ENTIRE_dec_correct,
+  @EMPTY_dec_correct,
+  @NAI_dec_correct,
+  @new_com_common,
+  @set_dec_com_common,
+  @constants_com_common,
+  @def_com_com_common,
+  @def_com_ok_bounds,
+  @set_op_com_common,
+  @try_from_bytes_com_common,
+  @const_dec_interval_com_common,
+  @EMPTY_valid,
+  @const_interval_valid,
+  @ENTIRE_valid,
+  @zero_valid,
+  @with_infsup_raw_valid,
+  @try_from_valid,
+  @try_from_bytes_valid,
+  @try_from_ninterval_exact_valid,
+  @new_valid,
+  @set_dec_valid,
+  @dec_constants_valid,
+  @def_com_valid,
+  @const_dec_interval_valid,
+  @dec_try_from_valid,
+  @dec_try_from_bytes_valid,
+  @from_dec_ninterval_valid,
+  @convex_hull_valid,
+  @intersection_valid,
+  @floor_valid,
+  @ceil_valid,
+  @round_valid,
+  @round_ties_even_valid,
+  @trunc_valid,
+  @sign_valid,
+  @neg_valid,
+  @abs_valid,
+  @max_valid,
+  @min_valid,
+  @add_valid,
+  @sub_valid,
+  @mul_valid,
+  @div_valid,
+  @sqr_valid,
+  @sqrt_valid,
+  @recip_valid,
+  @mul_rev_to_pair_valid,
+  @cancel_minus_valid,
+  @cancel_plus_valid,
+  @acos_valid,
+  @acosh_valid,
+  @asin_valid,
+  @asinh_valid,
+  @atan_valid,
+  @atan2_valid,
+  @atanh_valid,
+  @cbrt_valid,
+  @cos_valid,
+  @cosh_valid,
+  @exp_valid,
+  @exp10_valid,
+  @exp2_valid,
+  @hypot_valid,
+  @ln_valid,
+  @log10_valid,
+  @log2_valid,
+  @pow_valid,
+  @powi_valid,
+  @sin_valid,
+  @sinh_valid,
+  @tan_valid,
+  @tanh_valid,
+  @dec_floor_valid,
+  @dec_ceil_valid,
+  @dec_round_valid,
+  @dec_round_ties_even_valid,
+  @dec_trunc_valid,
+  @dec_sign_valid,
+  @dec_neg_valid,
+  @dec_abs_valid,
+  @dec_max_valid,
+  @dec_min_valid,
+  @dec_add_valid,
+  @dec_sub_valid,
+  @dec_mul_valid,
+  @dec_div_valid,
+  @dec_sqr_valid,
+  @dec_sqrt_valid,
+  @dec_recip_valid,
+  @dec_mul_rev_to_pair_valid,
+  @dec_cancel_minus_valid,
+  @dec_cancel_plus_valid,
+  @dec_acos_valid,
+  @dec_acosh_valid,
+  @dec_asin_valid,
+  @dec_asinh_valid,
+  @dec_atan_valid,
+  @dec_atan2_valid,
+  @dec_atanh_valid,
+  @dec_cbrt_valid,
+  @dec_cos_valid,
+  @dec_cosh_valid,
+  @dec_exp_valid,
+  @dec_exp10_valid,
+  @dec_exp2_valid,
+  @dec_hypot_valid,
+  @dec_ln_valid,
+  @dec_log10_valid,
+  @dec_log2_valid,
+  @dec_pow_valid,
+  @dec_powi_valid,
+  @dec_sin_valid,
+  @dec_sinh_valid,
+  @dec_tan_valid,
+  @dec_tanh_valid,
+  @dec_convex_hull_valid,
+  @dec_intersection_valid,
+  @made_valid,
+  @round_mpfr_correct,
+  @ideal_get_d_ok,
+  @ideal_acos_ok,
+  @ideal_acosh_ok,
+  @ideal_asin_ok,
+  @ideal_asinh_ok,
+  @ideal_atan_ok,
+  @ideal_atanh_ok,
+  @ideal_cbrt_ok,
+  @ideal_cos_ok,
+  @ideal_cosh_ok,
+  @ideal_exp_ok,
+  @ideal_exp10_ok,
+  @ideal_exp2_ok,
+  @ideal_ln_ok,
+  @ideal_log10_ok,
+  @ideal_log2_ok,
+  @ideal_sin_ok,
+  @ideal_sinh_ok,
+  @ideal_tan_ok,
+  @ideal_tanh_ok,
+  @ideal_pow_ok,
+  @ideal_pown_ok,
+  @ideal_atan2_ok,
+  @ideal_hypot_ok,
+  @ideal_mpfr_ok,
+  @mpfr_ok_consistent,
 
 (** The contract of [Contract.v]. [of_point p], the MPFR functions made
     of a record [point] [p], gives back [p] by [mpfr_point]. At the
@@ -1250,155 +1276,146 @@ Print Assumptions mpfr_ok_default.
     they need, in the order of [PointTheorems.v], then those of the
     decorated functions in [PointDec.v], and those of validity in
     [PointValid.v], stated the same way. *)
-Print Assumptions mpfr_point_of_point.
-Print Assumptions of_point_get_d_ok.
-Print Assumptions of_point_acos_ok.
-Print Assumptions of_point_acosh_ok.
-Print Assumptions of_point_asin_ok.
-Print Assumptions of_point_asinh_ok.
-Print Assumptions of_point_atan_ok.
-Print Assumptions of_point_atanh_ok.
-Print Assumptions of_point_cos_ok.
-Print Assumptions of_point_cosh_ok.
-Print Assumptions of_point_exp_ok.
-Print Assumptions of_point_exp10_ok.
-Print Assumptions of_point_exp2_ok.
-Print Assumptions of_point_ln_ok.
-Print Assumptions of_point_log10_ok.
-Print Assumptions of_point_log2_ok.
-Print Assumptions of_point_sin_ok.
-Print Assumptions of_point_sinh_ok.
-Print Assumptions of_point_tan_ok.
-Print Assumptions of_point_tanh_ok.
-Print Assumptions of_point_atan2_ok.
-Print Assumptions of_point_pow_ok.
-Print Assumptions of_point_pown_ok.
-Print Assumptions of_point_cbrt_ok.
-Print Assumptions of_point_hypot_ok.
-Print Assumptions mpfr_acos_c.
-Print Assumptions mpfr_acosh_c.
-Print Assumptions mpfr_asin_c.
-Print Assumptions mpfr_asinh_c.
-Print Assumptions mpfr_atan_c.
-Print Assumptions mpfr_atan2_c.
-Print Assumptions mpfr_atanh_c.
-Print Assumptions mpfr_cbrt_c.
-Print Assumptions mpfr_cos_c.
-Print Assumptions mpfr_cosh_c.
-Print Assumptions mpfr_exp_c.
-Print Assumptions mpfr_exp10_c.
-Print Assumptions mpfr_exp2_c.
-Print Assumptions mpfr_hypot_c.
-Print Assumptions mpfr_ln_c.
-Print Assumptions mpfr_log10_c.
-Print Assumptions mpfr_log2_c.
-Print Assumptions mpfr_pow_c.
-Print Assumptions mpfr_pown_c.
-Print Assumptions mpfr_sin_c.
-Print Assumptions mpfr_sinh_c.
-Print Assumptions mpfr_tan_c.
-Print Assumptions mpfr_tanh_c.
-Print Assumptions exp_correct_point.
-Print Assumptions exp2_correct_point.
-Print Assumptions exp10_correct_point.
-Print Assumptions sinh_correct_point.
-Print Assumptions tanh_correct_point.
-Print Assumptions cosh_correct_point.
-Print Assumptions ln_correct_point.
-Print Assumptions log2_correct_point.
-Print Assumptions log10_correct_point.
-Print Assumptions asinh_correct_point.
-Print Assumptions acosh_correct_point.
-Print Assumptions atanh_correct_point.
-Print Assumptions atan_correct_point.
-Print Assumptions asin_correct_point.
-Print Assumptions acos_correct_point.
-Print Assumptions atan2_correct_point.
-Print Assumptions sin_correct_point.
-Print Assumptions cos_correct_point.
-Print Assumptions tan_correct_point.
-Print Assumptions pow_correct_point.
-Print Assumptions pown_correct_point.
-Print Assumptions cbrt_correct_point.
-Print Assumptions hypot_correct_point.
-Print Assumptions dec_exp_correct_point.
-Print Assumptions dec_exp2_correct_point.
-Print Assumptions dec_exp10_correct_point.
-Print Assumptions dec_sinh_correct_point.
-Print Assumptions dec_tanh_correct_point.
-Print Assumptions dec_cosh_correct_point.
-Print Assumptions dec_ln_correct_point.
-Print Assumptions dec_log2_correct_point.
-Print Assumptions dec_log10_correct_point.
-Print Assumptions dec_asinh_correct_point.
-Print Assumptions dec_acosh_correct_point.
-Print Assumptions dec_atanh_correct_point.
-Print Assumptions dec_atan_correct_point.
-Print Assumptions dec_asin_correct_point.
-Print Assumptions dec_acos_correct_point.
-Print Assumptions dec_atan2_correct_point.
-Print Assumptions dec_sin_correct_point.
-Print Assumptions dec_cos_correct_point.
-Print Assumptions dec_tan_correct_point.
-Print Assumptions dec_pow_correct_point.
-Print Assumptions dec_pown_correct_point.
-Print Assumptions dec_cbrt_correct_point.
-Print Assumptions dec_hypot_correct_point.
-Print Assumptions exp_valid_point.
-Print Assumptions dec_exp_valid_point.
-Print Assumptions exp2_valid_point.
-Print Assumptions dec_exp2_valid_point.
-Print Assumptions exp10_valid_point.
-Print Assumptions dec_exp10_valid_point.
-Print Assumptions sinh_valid_point.
-Print Assumptions dec_sinh_valid_point.
-Print Assumptions tanh_valid_point.
-Print Assumptions dec_tanh_valid_point.
-Print Assumptions cosh_valid_point.
-Print Assumptions dec_cosh_valid_point.
-Print Assumptions ln_valid_point.
-Print Assumptions dec_ln_valid_point.
-Print Assumptions log2_valid_point.
-Print Assumptions dec_log2_valid_point.
-Print Assumptions log10_valid_point.
-Print Assumptions dec_log10_valid_point.
-Print Assumptions asinh_valid_point.
-Print Assumptions dec_asinh_valid_point.
-Print Assumptions acosh_valid_point.
-Print Assumptions dec_acosh_valid_point.
-Print Assumptions atanh_valid_point.
-Print Assumptions dec_atanh_valid_point.
-Print Assumptions atan_valid_point.
-Print Assumptions dec_atan_valid_point.
-Print Assumptions asin_valid_point.
-Print Assumptions dec_asin_valid_point.
-Print Assumptions acos_valid_point.
-Print Assumptions dec_acos_valid_point.
-Print Assumptions atan2_valid_point.
-Print Assumptions dec_atan2_valid_point.
-Print Assumptions sin_valid_point.
-Print Assumptions dec_sin_valid_point.
-Print Assumptions cos_valid_point.
-Print Assumptions dec_cos_valid_point.
-Print Assumptions tan_valid_point.
-Print Assumptions dec_tan_valid_point.
-Print Assumptions pow_valid_point.
-Print Assumptions dec_pow_valid_point.
-Print Assumptions pown_valid_point.
-Print Assumptions dec_pown_valid_point.
-Print Assumptions cbrt_valid_point.
-Print Assumptions dec_cbrt_valid_point.
-Print Assumptions hypot_valid_point.
-Print Assumptions dec_hypot_valid_point.
+  @mpfr_ok_default,
+  @mpfr_point_of_point,
+  @of_point_get_d_ok,
+  @of_point_acos_ok,
+  @of_point_acosh_ok,
+  @of_point_asin_ok,
+  @of_point_asinh_ok,
+  @of_point_atan_ok,
+  @of_point_atanh_ok,
+  @of_point_cos_ok,
+  @of_point_cosh_ok,
+  @of_point_exp_ok,
+  @of_point_exp10_ok,
+  @of_point_exp2_ok,
+  @of_point_ln_ok,
+  @of_point_log10_ok,
+  @of_point_log2_ok,
+  @of_point_sin_ok,
+  @of_point_sinh_ok,
+  @of_point_tan_ok,
+  @of_point_tanh_ok,
+  @of_point_atan2_ok,
+  @of_point_pow_ok,
+  @of_point_pown_ok,
+  @of_point_cbrt_ok,
+  @of_point_hypot_ok,
+  @mpfr_acos_c,
+  @mpfr_acosh_c,
+  @mpfr_asin_c,
+  @mpfr_asinh_c,
+  @mpfr_atan_c,
+  @mpfr_atan2_c,
+  @mpfr_atanh_c,
+  @mpfr_cbrt_c,
+  @mpfr_cos_c,
+  @mpfr_cosh_c,
+  @mpfr_exp_c,
+  @mpfr_exp10_c,
+  @mpfr_exp2_c,
+  @mpfr_hypot_c,
+  @mpfr_ln_c,
+  @mpfr_log10_c,
+  @mpfr_log2_c,
+  @mpfr_pow_c,
+  @mpfr_pown_c,
+  @mpfr_sin_c,
+  @mpfr_sinh_c,
+  @mpfr_tan_c,
+  @mpfr_tanh_c,
+  @exp_correct_point,
+  @exp2_correct_point,
+  @exp10_correct_point,
+  @sinh_correct_point,
+  @tanh_correct_point,
+  @cosh_correct_point,
+  @ln_correct_point,
+  @log2_correct_point,
+  @log10_correct_point,
+  @asinh_correct_point,
+  @acosh_correct_point,
+  @atanh_correct_point,
+  @atan_correct_point,
+  @asin_correct_point,
+  @acos_correct_point,
+  @atan2_correct_point,
+  @sin_correct_point,
+  @cos_correct_point,
+  @tan_correct_point,
+  @pow_correct_point,
+  @pown_correct_point,
+  @cbrt_correct_point,
+  @hypot_correct_point,
+  @dec_exp_correct_point,
+  @dec_exp2_correct_point,
+  @dec_exp10_correct_point,
+  @dec_sinh_correct_point,
+  @dec_tanh_correct_point,
+  @dec_cosh_correct_point,
+  @dec_ln_correct_point,
+  @dec_log2_correct_point,
+  @dec_log10_correct_point,
+  @dec_asinh_correct_point,
+  @dec_acosh_correct_point,
+  @dec_atanh_correct_point,
+  @dec_atan_correct_point,
+  @dec_asin_correct_point,
+  @dec_acos_correct_point,
+  @dec_atan2_correct_point,
+  @dec_sin_correct_point,
+  @dec_cos_correct_point,
+  @dec_tan_correct_point,
+  @dec_pow_correct_point,
+  @dec_pown_correct_point,
+  @dec_cbrt_correct_point,
+  @dec_hypot_correct_point,
+  @exp_valid_point,
+  @dec_exp_valid_point,
+  @exp2_valid_point,
+  @dec_exp2_valid_point,
+  @exp10_valid_point,
+  @dec_exp10_valid_point,
+  @sinh_valid_point,
+  @dec_sinh_valid_point,
+  @tanh_valid_point,
+  @dec_tanh_valid_point,
+  @cosh_valid_point,
+  @dec_cosh_valid_point,
+  @ln_valid_point,
+  @dec_ln_valid_point,
+  @log2_valid_point,
+  @dec_log2_valid_point,
+  @log10_valid_point,
+  @dec_log10_valid_point,
+  @asinh_valid_point,
+  @dec_asinh_valid_point,
+  @acosh_valid_point,
+  @dec_acosh_valid_point,
+  @atanh_valid_point,
+  @dec_atanh_valid_point,
+  @atan_valid_point,
+  @dec_atan_valid_point,
+  @asin_valid_point,
+  @dec_asin_valid_point,
+  @acos_valid_point,
+  @dec_acos_valid_point,
+  @atan2_valid_point,
+  @dec_atan2_valid_point,
+  @sin_valid_point,
+  @dec_sin_valid_point,
+  @cos_valid_point,
+  @dec_cos_valid_point,
+  @tan_valid_point,
+  @dec_tan_valid_point,
+  @pow_valid_point,
+  @dec_pow_valid_point,
+  @pown_valid_point,
+  @dec_pown_valid_point,
+  @cbrt_valid_point,
+  @dec_cbrt_valid_point,
+  @hypot_valid_point,
+  @dec_hypot_valid_point).
 
-(** The names whose types quantify over an MPFR anywhere, and those of
-    them that [Valid.v] declares, for the check of [MpfrExamples.v] in the
-    [Makefile]. They are searched here, as this file imports every module
-    of which it prints a theorem that quantifies over an MPFR, so that
-    [Search] gives their short names, which the [Example]s use.
-    By default, [Search] hides the names whose qualified name contains
-    [Private_], [_subproof] or [_subterm], such as those of the lemmas
-    that [abstract] makes. The first line below has it show them too. *)
-Remove Search Blacklist "Private_" "_subproof" "_subterm".
-Redirect "MpfrSearch" Search (forall _ : Model.mpfr, _).
-Redirect "MpfrSearchValid" Search (forall _ : Model.mpfr, _) inside Valid.
+Print Assumptions printed.
