@@ -21,6 +21,21 @@ jobs:
       - name: Check the places that make an interval
         run: rocq/check-sites.sh
 
+      # rocq/where.sh and rocq/show.sh find a declaration or a heading of
+      # rocq/README.md by reading the sources, not by asking Rocq, so they
+      # need no Rocq. This checks them on the names of the theorems that
+      # Assumptions.v prints: each must be found in a file where Rocq looks
+      # for it, and each declaration of it that they find must start at the
+      # line that declares it and, if it is a theorem or a lemma, end at a
+      # line that holds a `Qed.` or the like, with no earlier line of it
+      # that starts with one (rocq/where-test.sh has the exact rules).
+      # So a theorem that Assumptions.v prints, in a form of declaration
+      # that they cannot read, fails here the day it lands, instead of
+      # sending readers to the wrong lines, unless a file that Assumptions.v
+      # imports before its own also declares that name.
+      - name: Check the locators
+        run: rocq/where-test.sh
+
       # Docker pulls the image by its digest and ignores the tag. To update
       # it, write the new tag and the Digest that
       # `docker buildx imagetools inspect rocq/rocq-prover:<tag>` prints,
