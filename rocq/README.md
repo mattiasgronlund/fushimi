@@ -2414,3 +2414,5 @@ docker run --rm --user root -e OPAMROOT=/home/rocq/.opam -e OPAMROOTISOK=1 \
 ```
 
 Warnings are errors. The `Makefile` runs its own recipes, though not those of the `RocqMakefile` that it generates, under bash with `-euo pipefail`; these flags take GNU Make 3.82 or later, and an older GNU Make runs the recipes under bash without them. `make clean` removes the build outputs.
+
+Before your first Rocq command, read [`GUIDE.md`](GUIDE.md): how to build one file, how to add a theorem to the check of `Assumptions.v`, how to find a declaration or a section of this README with `where.sh` and `show.sh` instead of reading the large files whole, what `Model.v` is, and the tactic traps of Rocq 9.1 and Flocq 4.2.2.

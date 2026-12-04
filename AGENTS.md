@@ -58,6 +58,11 @@ crate-wide `#[allow]`s. Local allows need a comment explaining why.
   `src/dyadic/trig/tests.rs`, its powers in `src/dyadic/pow/tests.rs`, and its roots
   (cbrt and hypot) in `src/dyadic/root/tests.rs`.
 
+## The Rocq proofs
+Read rocq/GUIDE.md before your first Rocq command: how to build one file, how to find a
+declaration with rocq/where.sh and rocq/show.sh instead of reading the large files whole, and
+the traps.
+
 ## Documentation to update alongside code
 - README.md, "Supported Platforms": add new architectures in the same format,
   including any required RUSTFLAGS / target features.
