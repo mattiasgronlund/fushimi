@@ -3,7 +3,9 @@
 # Runs the checks that AGENTS.md lists under "Must pass before every commit",
 # and the steps of CI that the list of steps in this file names, on a worktree
 # of this repo, and prints one table: a line per step with PASS, FAIL or SKIP
-# and its seconds, then the last lines of the log of each step that failed.
+# and its seconds, then the last lines of the log of each step that failed,
+# as plain text: gate.sh removes the escape sequences (colours) and the
+# shifts SO and SI that a log may hold, and the log keeps them.
 #
 # Usage: tools/gate.sh <worktree> [options]
 #   --logs <dir>          where each step's full log goes (env GATE_LOG_DIR;
@@ -945,6 +947,30 @@ setup_run() {
   return "$rc"
 }
 
+# plain_tail <log>: the last $TAIL lines of the log, as plain text. A command
+# may colour its output even into a file (rustfmt does when TERM names a
+# terminal with colours); the log keeps the escape sequences as the command
+# wrote them, but the table and the terminal get none. sed runs in the C
+# locale, so that it reads bytes, not characters, and its ranges are byte
+# ranges. Its patterns remove, in turn, with the syntax of ECMA-48 and
+# ECMA-35: a control sequence, `ESC [`, parameter bytes 0x30-0x3F,
+# intermediate bytes 0x20-0x2F and a final byte 0x40-0x7E (`ESC[31m`); a
+# control string, `ESC` and one of `] P X ^ _`, up to its ST, `ESC \`, or a
+# BEL (xterm also ends an OSC, `ESC ]`, with BEL); any other escape
+# sequence, intermediate bytes 0x20-0x2F and a final byte 0x30-0x7E
+# (`ESC(B`, which the sgr0 of xterm's terminfo entries sends before
+# `ESC[m`); then any ESC that is left, and the shifts SO and SI (0x0E,
+# 0x0F), as the sgr0 of screen's, tmux's and linux's entries is `ESC[m` and
+# SI. Other controls (CR, BS, a BEL outside a control string) stay.
+plain_tail() {
+  local e=$'\e' bel=$'\a' so=$'\x0e' si=$'\x0f'
+  tail -n "$TAIL" "$1" | LC_ALL=C sed -E \
+    -e "s#${e}\\[[0-?]*[ -/]*[@-~]##g" \
+    -e "s#${e}[]PX^_][^${bel}${e}]*(${bel}|${e}\\\\)##g" \
+    -e "s#${e}[ -/]*[0-~]##g" \
+    -e "s#[${e}${so}${si}]##g"
+}
+
 # The files of the worktree that Git tracks or does not ignore, but for
 # rocq/, which the old steps do not read, with their times, so that Cargo
 # rebuilds only what changed since the last run.
@@ -1113,7 +1139,7 @@ done
 if ((needs_lock)) && [[ ! -e Cargo.lock ]]; then
   printf 'gate: the worktree has no Cargo.lock; cargo fetch writes it\n' >&2
   if ! setup_run cargo fetch; then
-    tail -n "$TAIL" "$LOGS/setup.log" >&2
+    plain_tail "$LOGS/setup.log" >&2
     setup_error "cargo fetch failed; its log is $LOGS/setup.log"
   fi
 fi
@@ -1151,7 +1177,7 @@ failed=()
   done
   for s in ${failed[@]+"${failed[@]}"}; do
     printf -- '--- %s: last %s lines of %s\n' "$s" "$TAIL" "$LOGS/$s.log"
-    if [[ -e $LOGS/$s.log ]]; then tail -n "$TAIL" "$LOGS/$s.log"; fi
+    if [[ -e $LOGS/$s.log ]]; then plain_tail "$LOGS/$s.log"; fi
   done
   printf 'gate: %d PASS, %d FAIL, %d SKIP, %d s\n' "$pass" "$fail" "$skip" $((SECONDS - T0))
 } >"$LOGS/table.txt"
