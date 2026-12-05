@@ -30,6 +30,20 @@ fn main() {
     // Set in RUSTFLAGS to make the dispatch take the Dekker copies on a CPU that has `fma`, to
     // test and count them there (`src/dyadic/level.rs`).
     println!("cargo::rustc-check-cfg=cfg(fushimi_force_no_fma)");
+    // Its name was `inari_force_no_fma` until the rename to fushimi (v0.1.0). Nothing reads the
+    // old name since, and rustc takes `--cfg inari_force_no_fma` without a warning, also under
+    // `-Dwarnings`, so a build that kept it would go on as if it were not set. Cargo hands each
+    // `--cfg` of RUSTFLAGS to this script as `CARGO_CFG_<NAME>`, so stop such a build here, with
+    // the new name. A build that sets both names gets what it asks for, and goes on, so that a
+    // script can pass both to build commits from before and after the rename.
+    if env::var_os("CARGO_CFG_INARI_FORCE_NO_FMA").is_some()
+        && env::var_os("CARGO_CFG_FUSHIMI_FORCE_NO_FMA").is_none()
+    {
+        println!(
+            "cargo::error=`--cfg inari_force_no_fma` is no longer read since the rename to \
+             fushimi (v0.1.0); set `--cfg fushimi_force_no_fma` instead"
+        );
+    }
     // `CARGO_CFG_TARGET_FEATURE` lists the target features of the target CPU and of
     // `-Ctarget-feature`, as `cfg(target_feature)` does.
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
