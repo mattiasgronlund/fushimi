@@ -15,6 +15,8 @@ In `rocq/`:
 - A stall prints nothing: with `Set Default Timeout 8.` at the top of the file, the first command that runs longer
   fails with `Timeout!` at its line. Take it out before you commit.
 - Run one `make` at a time in a `rocq/`: two write the same files.
+- `lia`, `nia` and `nra` write their caches `.lia.cache`, `.nia.cache` and `.nra.cache` in the current directory,
+  `rocq/` under `make`; `rocq/.gitignore` ignores them.
 
 ## A new theorem
 - A theorem that README.md names goes into the tuple `printed` in `Assumptions.v` as a line `@name,`, or
@@ -46,8 +48,18 @@ Rust it transcribes; most definitions keep the Rust names (`Generic.step_down` i
 - `From Flocq Require Import Plus_error`; `... Import Prop.Plus_error` is a syntax error (`Prop` is a keyword).
 - Flocq proves a division's or square root's remainder a float only without subnormals (`div_error_FLX`,
   `sqrt_error_FLX_N`); `DivRemainder.v` and `SqrtRem.v` give the binary64 forms that the fast paths need.
+- `F2R_mult` (from `Calc.Operations`, not `Core`) is `F2R (Fmult f1 f2) = F2R f1 * F2R f2`: `rewrite <- F2R_mult`
+  folds a product of two `F2R`s into one, as in `MulRu.v`.
+- `Pff2Flocq.Dekker` and `Pff2Flocq.Veltkamp` take no `Prec_gt_0`, but plain bounds such as `(4 <= prec)%Z`:
+  pass `ltac:(lia)`. Their conclusions spell out each rounding: fold in the equations that name each step
+  (`rewrite <- H in D`), innermost step first, after `change (53 - Z.div2 53)%Z with 27%Z` for Dekker, as
+  `split_correct` and `two_prod_err_dekker` in `TwoProduct.v` do.
 - `cbn [bpow radix_val radix2]` makes `bpow radix2 n` a constant that `lra` takes, even for `n` in the thousands,
   if `n` is a literal: `change (- (53 - 27) + 1)%Z with (-25)%Z` first. `lra` takes `x * y` as one atom.
+- Do not `cbn` a hypothesis that you later rewrite into a Flocq statement: it then holds `IZR (Z.pow_pos 2 n)`
+  (`/ IZR ...` if `n < 0`), which no lemma about `bpow` matches and `lra` does not relate to the `bpow` atoms
+  that lemmas bring in. Prove the constants' relations in one
+  `assert (HM : ...) by (cbn [bpow radix_val radix2]; lra)` instead, as `EmulatedFma.v` does.
 - `lra` computes `IZR (2^53)` but not `IZR (2^53 - 1)`: `rewrite minus_IZR` first.
-- `conj ltac:(lia) ltac:(lia)` fails with "Cannot find witness", even under `exact`: use `split; lia` or
-  `assert ... by lia`.
+- `conj ltac:(lia) ltac:(lia)` fails with "Cannot find witness", even under `exact`, as `lia` runs on the goal `?A`
+  (`conj`'s implicit `A`, not yet unified with the goal): use `split; lia` or `assert ... by lia`.
