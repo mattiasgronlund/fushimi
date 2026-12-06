@@ -1106,7 +1106,14 @@ if grep -qw avx512f /proc/cpuinfo 2>/dev/null; then HAS_AVX512F=1; fi
 SETUP_PID='' GROUP_PIDS=()
 trap on_signal INT TERM HUP
 T0=$SECONDS
-printf 'gate: %s at %s, logs in %s\n' "$WT" "$(git rev-parse --short HEAD)" "$LOGS" >&2
+# The steps check the files as they are, not a commit, so a worktree with no
+# commit yet, as a fresh `git init`, runs too, and this line says so.
+if commit=$(git rev-parse --short --verify --quiet HEAD); then
+  commit="at $commit"
+else
+  commit='with no commit'
+fi
+printf 'gate: %s %s, logs in %s\n' "$WT" "$commit" "$LOGS" >&2
 
 declare -A REASON=()
 for s in "${STEPS[@]}"; do REASON[$s]=$(skip_reason "$s"); done
