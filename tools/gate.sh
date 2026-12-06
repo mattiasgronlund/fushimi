@@ -87,7 +87,9 @@
 # and riscv64 builds run on the default Rust, as the commands of AGENTS.md
 # do. Clippy runs on both at haswell, on nightly alone at nehalem and
 # x86-64, as CI, and on the default Rust alone for wasm32 and at native, so
-# a lint new in nightly can still fail CI there.
+# a lint new in nightly can still fail CI there. The step cfg-inari-no-fma
+# runs on the default Rust too, where CI's job msrv runs it on the MSRV; the
+# check of build.rs that it tests acts the same on both.
 # Left out, as each needs what this script neither assumes on the host nor
 # brings in a container:
 #   ci-x86-64 build, "V4 tests run, not skipped": a CPU with V4's features;
@@ -150,6 +152,7 @@ n           test-nehalem            ci-x86-64 build
 x           test-x86-64             ci-x86-64 baseline
 x           test-x86-64-tokens      ci-x86-64 baseline
 x-no-fma    test-no-fma             ci-x86-64 baseline
+x-no-fma    cfg-inari-no-fma        ci-x86-64 msrv
 nightly     nightly-clippy-haswell  ci-x86-64 build
 nightly     nightly-clippy-nehalem  ci-x86-64 build
 nightly     nightly-clippy-x86-64   ci-x86-64 baseline
@@ -191,7 +194,8 @@ rocq        rocq-make               ci-rocq proofs
 # 411 and 414), h-test 146, h-test-more 144, np-cross 110, x 95, n 64,
 # x-no-fma 61, old 39, np 34, nightly 18, h 14 and misc 4. rocq, whose clean
 # build took 524 s at -j24, comes third, so that it starts with the wasm32
-# groups at --jobs 3 or more.
+# groups at --jobs 3 or more. x-no-fma's step cfg-inari-no-fma, added since,
+# took 2 s alone with a fresh target dir.
 START_ORDER=(cross cross-simd rocq h-test h-test-more np-cross x n x-no-fma old np nightly h misc native)
 
 # ---------------------------------------------------------------------------
@@ -503,6 +507,27 @@ step_test_x86_64_tokens() {
 step_test_no_fma() {
   at x-no-fma '-Ctarget-cpu=x86-64 --cfg fushimi_force_no_fma -Dwarnings'
   run cargo test --release --lib dyadic
+}
+# build.rs stops a build that sets the old `--cfg inari_force_no_fma` without
+# `--cfg fushimi_force_no_fma`, and lets one with both go on, as CI's job
+# msrv checks too. Cargo hands build.rs the `--cfg`s of RUSTFLAGS, not those
+# of RUSTDOCFLAGS, so the old cfg in RUSTDOCFLAGS alone is not caught:
+# `RUSTDOCFLAGS='--cfg inari_force_no_fma' cargo rustdoc` exits 0.
+step_cfg_inari_no_fma() {
+  local rc=0
+  at h-inari-cfg "$H --cfg inari_force_no_fma"
+  run cargo check || rc=$?
+  if [[ $MODE == list ]]; then
+    LIST_LINE+=' (must exit 101 with the error of build.rs)'
+  elif ((rc != 101)); then
+    note "with --cfg inari_force_no_fma alone, cargo check exited $rc, not 101"
+    return 1
+  elif ! grep -qF 'is no longer read since the rename' "$STEP_LOG"; then
+    note 'cargo check with --cfg inari_force_no_fma alone did not print the error of build.rs'
+    return 1
+  fi
+  at h-inari-cfg "$H --cfg inari_force_no_fma --cfg fushimi_force_no_fma"
+  run cargo check
 }
 
 nightly_clippy() { # <dir> <flags>

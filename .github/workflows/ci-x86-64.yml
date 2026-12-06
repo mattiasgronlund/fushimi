@@ -357,6 +357,27 @@ jobs:
       - name: Check (--no-default-features)
         run: cargo check --no-default-features --all-targets
 
+      # build.rs stops a build that sets the old `--cfg inari_force_no_fma`
+      # without `--cfg fushimi_force_no_fma`, and lets one with both go on. This
+      # step checks both on the MSRV, as the step cfg-inari-no-fma of
+      # tools/gate.sh does on the default Rust. Cargo hands build.rs the `--cfg`s
+      # of RUSTFLAGS, not those of RUSTDOCFLAGS, so the old cfg in RUSTDOCFLAGS
+      # alone is not caught.
+      - name: Check that build.rs stops --cfg inari_force_no_fma alone
+        shell: bash
+        run: |
+          rc=0
+          RUSTFLAGS="$RUSTFLAGS --cfg inari_force_no_fma" cargo check 2>&1 | tee inari-cfg.log || rc=$?
+          if [ "$rc" -ne 101 ]; then
+            echo "cargo check with --cfg inari_force_no_fma alone exited $rc, not 101."
+            exit 1
+          fi
+          if ! grep --quiet --fixed-strings 'is no longer read since the rename' inari-cfg.log; then
+            echo "cargo check with --cfg inari_force_no_fma alone did not print the error of build.rs."
+            exit 1
+          fi
+          RUSTFLAGS="$RUSTFLAGS --cfg inari_force_no_fma --cfg fushimi_force_no_fma" cargo check
+
   # This job checks and lints the `avx512f` backend as the build's backend and,
   # with the feature `avx512`, as that of the token `V4`. It runs on 1.89, not on
   # the MSRV, 1.85: 1.89 is the first stable Rust with the AVX-512 target
