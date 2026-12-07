@@ -4,10 +4,11 @@
     return, where they return, their function at finite arguments of its
     domain rounded to nearest as [near_round] says: the loop by
     [ziv_near_strict_correct] and the enclosures of [DyAtan.v] and
-    [DyAsin.v], and the rules before it by the cells of [NearCells.v],
-    the bounds of [DyAtanTiny.v] and of π, and, for the quotients of
-    [atan2_near_with] midway between two [f64]s below 2^-1021, by
-    [DyAtanMidQ.v]. Where they return with
+    [DyAsin.v], the accurate stage of [atan] before it by [AccAtan.v],
+    the fast path by [FastAtan.v] and [FastAsin.v], and the rules before them by the
+    cells of [NearCells.v], the bounds of [DyAtanTiny.v] and of π, and,
+    for the quotients of [atan2_near_with] midway between two [f64]s
+    below 2^-1021, by [DyAtanMidQ.v]. Where they return with
     [ziv_near_strict], they return the same with [Dyadic.ziv_near]
     ([atan_near_strict] and the others). *)
 
@@ -17,7 +18,7 @@ From Fushimi Require Import Model Mpfr Limbs Elementary LogReal AtanReal DyRound
   DyDriver DyGrow DyConst DyExpCore DyExpRules DyExp ExpReal DyHyp DyHypRules DyLogRules
   DyLogCore DyLog DyLogHyp AtanSeries AtanIdent DyConstPi DyAtanTiny DyAtanCore DyAtan DyAsin
   MpfrRound NearF64 NearCells DyDriverNear DyAtanMidQ FastAtan FastAsin AtanPiConst.
-From Fushimi Require PiBounds PiTight.
+From Fushimi Require PiBounds PiTight AccAtan.
 
 Open Scope Z_scope.
 
@@ -218,7 +219,10 @@ Qed.
     Dyadic.ziv_near> = Some v] of a function of this file, split at its
     guards, which name neither driver, as [dir_strict] of [DyExp.v]. A
     guarded branch is the same value on both sides, or
-    [pi_times_near_with] with the two drivers ([pi_times_near_strict]). *)
+    [pi_times_near_with] with the two drivers ([pi_times_near_strict]).
+    The last arm is the loop, or the accurate stage and then the loop
+    where it declines (with [atan_slow_near_with] unfolded), split at the stage's result: its
+    value, the loop, or [None] on both sides. *)
 Local Ltac near_strict :=
   repeat match goal with
   | |- (if ?c then _ else _) = Some _ -> _ =>
@@ -226,12 +230,20 @@ Local Ltac near_strict :=
   | |- (match ?c with Some _ => _ | None => _ end) = Some _ -> _ =>
       destruct c; [exact (fun h => h)|]
   end;
-  apply ziv_near_strict_ziv.
+  first
+    [ apply ziv_near_strict_ziv
+    | lazymatch goal with
+      | |- (match ?c with Some _ => _ | None => _ end) = Some _ -> _ =>
+          destruct c as [[?w|]|]; cbv beta iota;
+          [exact (fun h => h) | apply ziv_near_strict_ziv | exact (fun h => h)]
+      end ].
 
 (** ** The functions *)
 
 (** At [|x| >= 2^54], [tn_huge]; at [|x| < 2^-27], [x] ([tn_odd]); and
-    otherwise the loop. *)
+    otherwise the fast path, the accurate stage
+    ([AccAtan.acc_atan_near_correct]), and the loop where they
+    decline. *)
 Theorem atan_near_correct :
   forall x v,
   is_finite x = true -> DyadicAtan.atan_near_with ziv_near_strict x = Some v ->
@@ -246,6 +258,10 @@ destruct (lt (fabs x) DyadicExp.tiny_near) eqn:G; cbv iota in H.
 destruct (DyadicAtan.fast_atan_near false x) eqn:F; cbv iota in H.
 { injection H as <-.
   exact (fast_atan_near_correct false x _ Fx (fast_atan_near_range x Fx G0 G) F). }
+unfold DyadicAtan.atan_slow_near_with in H.
+destruct (DyadicAtan.acc_atan_near x) as [[w|]|] eqn:A in H; [| | discriminate H];
+  cbv beta iota in H.
+{ injection H as <-. exact (AccAtan.acc_atan_near_correct x w Fx A). }
 apply (ziv_near_strict_correct (DyadicAtan.ev_atan x) 2%nat); [|exact H].
 intros n a Hn Ha. exact (ev_atan_correct x n a Hn Fx Ha).
 Qed.
@@ -392,7 +408,11 @@ Qed.
 
 Theorem atan_near_strict :
   forall x v, DyadicAtan.atan_near_with ziv_near_strict x = Some v -> DyadicAtan.atan_near x = Some v.
-Proof. intros x v. unfold DyadicAtan.atan_near, DyadicAtan.atan_near_with. near_strict. Qed.
+Proof.
+intros x v.
+unfold DyadicAtan.atan_near, DyadicAtan.atan_near_with, DyadicAtan.atan_slow_near_with.
+near_strict.
+Qed.
 
 Theorem asin_near_strict :
   forall x v, DyadicAtan.asin_near_with ziv_near_strict x = Some v -> DyadicAtan.asin_near x = Some v.

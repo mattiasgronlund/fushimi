@@ -21,20 +21,17 @@
 // (`acc_t_correct`) and `rocq/theories/AccPowExp.v` for those on e^t (`acc_exp_correct`). These
 // build on `rocq/theories/AccPowTables.v` for the tables and `LN2` (`acc_ln_correct`,
 // `exp_hi_correct`, `exp_lo_correct` and `ln2_acc_bounds`) and on `rocq/theories/AccPowArith.v`
-// for the integer operations.
+// for the integer operations, which are in `src/dyadic/wide.rs`.
 //
 // `rocq/theories/Model.v` transcribes each constant and function of this file, without the
 // statements under `#[cfg(test)]`, so it has to be updated along with them. The comment on each
 // names its transcription and the proofs, other than `Local` lemmas, that name it or unfold a
 // transcription of this file that calls it.
 
+use super::super::wide::{mul_dn, mul_up, mul_wide, shr_dn, shr_up, signed};
 use super::super::{log::ln_split, round, Dyadic};
 use super::odd_parts;
 use super::tables::{ACC_G, ACC_LN, ACC_R, EXP_HI, EXP_LO};
-
-// The low 64 bits of a `u128`. `rocq/theories/Model.v` transcribes it (`DyadicPow.m64`) for the
-// proof of `mul_wide_correct` in `rocq/theories/AccPowArith.v`.
-const M64: u128 = u64::MAX as u128;
 
 // The mask of the fraction field of an `f64`. `rocq/theories/Model.v` transcribes it
 // (`DyadicPow.FRAC`) for the proofs of `mm_correct` and `acc_t_correct` in
@@ -82,108 +79,6 @@ pub(super) const LN2: u128 = 0xb172_17f7_d1cf_79ab_c9e3_b398_03f2_f6af;
 // transcribes it (`DyadicPow.INV_LN2`) for the proof of `acc_exp_correct` in
 // `rocq/theories/AccPowExp.v`.
 pub(super) const INV_LN2: i64 = 0x5c55_1d94_ae0b_f85e;
-
-// a b = hi 2^128 + lo, as (hi, lo), by schoolbook multiplication of the 64-bit halves of a and
-// b. `mid`, the sum of the bits from 2^64 up of the low product and of the low halves of the
-// two middle ones, is below 3 2^64, and `hi` takes its bits from 2^128 up.
-// `rocq/theories/Model.v` transcribes it (`DyadicPow.mul_wide`) for the proofs of
-// `mul_wide_correct`, `mul_dn_correct` and `mul_up_correct` in `rocq/theories/AccPowArith.v`,
-// `term_bounds` and `acc_t_correct` in `rocq/theories/AccPowLn.v` and `acc_exp_correct` in
-// `rocq/theories/AccPowExp.v`.
-#[inline(always)]
-fn mul_wide(a: u128, b: u128) -> (u128, u128) {
-    let (a0, a1, b0, b1) = (a & M64, a >> 64, b & M64, b >> 64);
-    let (p00, p01, p10, p11) = (a0 * b0, a0 * b1, a1 * b0, a1 * b1);
-    let mid = (p00 >> 64) + (p01 & M64) + (p10 & M64);
-    // `mid << 64` drops the bits of `mid` from 2^64 up, which `hi` takes.
-    let lo = mid << 64 | p00 & M64;
-    let hi = p11 + (p01 >> 64) + (p10 >> 64) + (mid >> 64);
-    (hi, lo)
-}
-
-// floor((hi 2^128 + lo) / 2^s) for any s, where it is below 2^128, and `None` otherwise. For
-// s < 0 it is the exact (hi 2^128 + lo) 2^-s. `rocq/theories/Model.v` transcribes it
-// (`DyadicPow.shr_dn`) for the proofs of `shr_dn_correct` and `shr_up_correct` in
-// `rocq/theories/AccPowArith.v`, and `term_bounds` and `acc_t_correct` in
-// `rocq/theories/AccPowLn.v`.
-#[inline(always)]
-fn shr_dn((hi, lo): (u128, u128), s: i64) -> Option<u128> {
-    if s >= 256 {
-        // hi 2^128 + lo < 2^256 <= 2^s.
-        Some(0)
-    } else if s >= 128 {
-        // floor((hi + lo 2^-128) / 2^(s - 128)) = floor(hi / 2^(s - 128)), as lo 2^-128 < 1.
-        Some(hi >> (s - 128))
-    } else if s > 0 {
-        if hi >> s != 0 {
-            None
-        } else {
-            Some(hi << (128 - s) | lo >> s)
-        }
-    } else if hi != 0 {
-        None
-    } else if s == 0 {
-        Some(lo)
-    } else if s > -128 && lo >> (128 + s) == 0 {
-        Some(lo << -s)
-    } else if lo == 0 {
-        Some(0)
-    } else {
-        None
-    }
-}
-
-// ceil((hi 2^128 + lo) / 2^s) for any s, where it is below 2^128, and `None` otherwise:
-// `shr_dn` plus 1 where a bit that it drops is set. `rocq/theories/Model.v` transcribes it
-// (`DyadicPow.shr_up`) for the proofs of `shr_up_correct` in `rocq/theories/AccPowArith.v`, and
-// `term_bounds` and `acc_t_correct` in `rocq/theories/AccPowLn.v`.
-#[inline(always)]
-fn shr_up((hi, lo): (u128, u128), s: i64) -> Option<u128> {
-    let q = shr_dn((hi, lo), s)?;
-    let dropped = if s >= 256 {
-        hi | lo != 0
-    } else if s >= 128 {
-        lo != 0 || hi & ((1 << (s - 128)) - 1) != 0
-    } else if s > 0 {
-        lo & ((1 << s) - 1) != 0
-    } else {
-        false
-    };
-    q.checked_add(u128::from(dropped))
-}
-
-// floor(a b / 2^s) for 0 < s < 128 and a b < 2^(128 + s), so that the high half of the
-// product is below 2^s and nothing overflows. `rocq/theories/Model.v` transcribes it
-// (`DyadicPow.mul_dn`) for the proofs of `mul_dn_correct` in `rocq/theories/AccPowArith.v`,
-// `mul_63`, `log_q_step` and `log_q_inv` in `rocq/theories/AccPowLn.v` and `acc_exp_correct` in
-// `rocq/theories/AccPowExp.v`.
-#[inline(always)]
-fn mul_dn(a: u128, b: u128, s: u32) -> u128 {
-    let (hi, lo) = mul_wide(a, b);
-    hi << (128 - s) | lo >> s
-}
-
-// ceil(a b / 2^s) for 0 < s < 128 and a b < 2^(128 + s) - 2^s, so that the sum does not
-// overflow: `mul_dn` plus 1 where a bit that it drops is set. `rocq/theories/Model.v`
-// transcribes it (`DyadicPow.mul_up`) for the proofs of `mul_up_correct` in
-// `rocq/theories/AccPowArith.v`, `mul_63`, `log_q_step` and `log_q_inv` in
-// `rocq/theories/AccPowLn.v` and `acc_exp_correct` in `rocq/theories/AccPowExp.v`.
-#[inline(always)]
-fn mul_up(a: u128, b: u128, s: u32) -> u128 {
-    let (hi, lo) = mul_wide(a, b);
-    (hi << (128 - s) | lo >> s) + u128::from(lo & ((1 << s) - 1) != 0)
-}
-
-// The bounds [lo, hi] on a magnitude, of the sign of -1 if `neg`, as `i128`s: [-hi, -lo] if
-// `neg` and [lo, hi] otherwise, and `None` where a bound is 2^127 or above.
-// `rocq/theories/Model.v` transcribes it (`DyadicPow.signed`) for the proofs of `signed_correct`
-// in `rocq/theories/AccPowArith.v`, `term_bounds` and `acc_t_correct` in
-// `rocq/theories/AccPowLn.v` and `acc_exp_correct` in `rocq/theories/AccPowExp.v`.
-#[inline(always)]
-fn signed(neg: bool, lo: u128, hi: u128) -> Option<(i128, i128)> {
-    let (lo, hi) = (i128::try_from(lo).ok()?, i128::try_from(hi).ok()?);
-    Some(if neg { (-hi, -lo) } else { (lo, hi) })
-}
 
 // Bounds [tl, th] at 2^-115 on t = y ln x, for a finite x > 0 and a finite y other than ±0.
 //

@@ -3,6 +3,7 @@
 theories/ModelTrigTable.v
 theories/ModelAsinTable.v
 theories/ModelPowTable.v
+theories/ModelAccAtanTable.v
 theories/Model.v
 theories/Encoding.v
 theories/Spec.v
@@ -349,6 +350,12 @@ theories/AccPowTables.v
 theories/AccPowLn.v
 theories/AccPowExp.v
 theories/AccPow.v
+theories/AccAtanArith.v
+theories/AccAtanPoly.v
+theories/AccAtanTables.v
+theories/AccAtanAngle.v
+theories/AccAtanFront.v
+theories/AccAtan.v
 theories/DyPow.v
 theories/ExpQuadratic.v
 theories/PowFactor.v

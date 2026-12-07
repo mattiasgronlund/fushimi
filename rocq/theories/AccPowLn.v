@@ -32,10 +32,10 @@ Definition Q_ok (v : Z) : Prop := (2 ^ 123 <= v <= 2 ^ 127 + 2 ^ 120)%Z.
 (** [mul_dn] and [mul_up] at 63 of [a <= 2^54] and a [b] of [Q_ok]. *)
 Lemma mul_63 :
   forall a b, (0 <= a <= 2 ^ 54)%Z -> Q_ok b ->
-  (0 <= DyadicPow.mul_dn a b 63 <= 2 ^ 118 + 2 ^ 111)%Z /\
-  (0 <= DyadicPow.mul_up a b 63 <= 2 ^ 118 + 2 ^ 111)%Z /\
-  IZR (DyadicPow.mul_dn a b 63) * bpow radix2 63 <= IZR a * IZR b <=
-    IZR (DyadicPow.mul_up a b 63) * bpow radix2 63.
+  (0 <= Wide.mul_dn a b 63 <= 2 ^ 118 + 2 ^ 111)%Z /\
+  (0 <= Wide.mul_up a b 63 <= 2 ^ 118 + 2 ^ 111)%Z /\
+  IZR (Wide.mul_dn a b 63) * bpow radix2 63 <= IZR a * IZR b <=
+    IZR (Wide.mul_up a b 63) * bpow radix2 63.
 Proof.
 intros a b Ha Hb. unfold Q_ok in Hb.
 assert (Hab : (0 <= a * b <= 2 ^ 54 * (2 ^ 127 + 2 ^ 120))%Z).
@@ -121,8 +121,8 @@ Lemma log_q_step :
   IZR ql * bpow radix2 (-127) <= q <= IZR qh * bpow radix2 (-127) ->
   let c := DyadicPow.log_c j in
   let '(l, h) :=
-    if pos then (c - DyadicPow.mul_up a qh 63, c + 1 - DyadicPow.mul_dn a ql 63)%Z
-    else (c + DyadicPow.mul_dn a ql 63, c + 1 + DyadicPow.mul_up a qh 63)%Z in
+    if pos then (c - Wide.mul_up a qh 63, c + 1 - Wide.mul_dn a ql 63)%Z
+    else (c + Wide.mul_dn a ql 63, c + 1 + Wide.mul_up a qh 63)%Z in
   Q_ok l /\ Q_ok h /\
   IZR l * bpow radix2 (-127) <= / INR (S j) - z * q <= IZR h * bpow radix2 (-127).
 Proof.
@@ -132,8 +132,8 @@ pose proof (log_c_bounds j) as HcR. rewrite plus_IZR in HcR.
 destruct (mul_63 a ql Ha Hl) as (Hdl & Hul & HRl).
 destruct (mul_63 a qh Ha Hh) as (Hdh & Huh & HRh).
 set (c := DyadicPow.log_c j) in *.
-set (dl := DyadicPow.mul_dn a ql 63) in *. set (ul := DyadicPow.mul_up a ql 63) in *.
-set (dh := DyadicPow.mul_dn a qh 63) in *. set (uh := DyadicPow.mul_up a qh 63) in *.
+set (dl := Wide.mul_dn a ql 63) in *. set (ul := Wide.mul_up a ql 63) in *.
+set (dh := Wide.mul_dn a qh 63) in *. set (uh := Wide.mul_up a qh 63) in *.
 unfold Q_ok in Hl, Hh.
 assert (HE1 : bpow radix2 63 * bpow radix2 (-63) = 1) by (rewrite <- bpow_plus; reflexivity).
 assert (HB : 0 < bpow radix2 (-127)) by apply bpow_gt_0.
@@ -316,9 +316,9 @@ Lemma term_bounds :
   forall (neg : bool) a b1 b2 s lo hi l h (M : R),
   (0 <= a < 2 ^ 128)%Z -> (0 <= b1 < 2 ^ 128)%Z -> (0 <= b2 < 2 ^ 128)%Z ->
   IZR (a * b1) * bpow radix2 (- s - 115) <= M <= IZR (a * b2) * bpow radix2 (- s - 115) ->
-  DyadicPow.shr_dn (DyadicPow.mul_wide a b1) s = Some lo ->
-  DyadicPow.shr_up (DyadicPow.mul_wide a b2) s = Some hi ->
-  DyadicPow.signed neg lo hi = Some (l, h) ->
+  Wide.shr_dn (Wide.mul_wide a b1) s = Some lo ->
+  Wide.shr_up (Wide.mul_wide a b2) s = Some hi ->
+  Wide.signed neg lo hi = Some (l, h) ->
   IZR l * bpow radix2 (-115) <= (if neg then - M else M) <= IZR h * bpow radix2 (-115).
 Proof.
 intros neg a b1 b2 s lo hi l h M Ha Hb1 Hb2 HM Hlo Hhi Hs.
@@ -423,23 +423,23 @@ destruct HQ as (Hql & Hqh & HQ).
 destruct (DyadicPow.odd_parts y) as (my, ey) eqn:Eo.
 destruct (DyPowRules.odd_parts_spec y my ey Fy Hy0 Eo) as (_ & Hmy & Hey & Hya).
 cbv beta iota in Ht.
-destruct (DyadicPow.shr_dn (DyadicPow.mul_wide (my * Z.abs e) DyadicPow.LN2) (13 - ey))
+destruct (Wide.shr_dn (Wide.mul_wide (my * Z.abs e) DyadicPow.LN2) (13 - ey))
   as [loA |] eqn:EA1; [| discriminate Ht].
-destruct (DyadicPow.shr_up (DyadicPow.mul_wide (my * Z.abs e) (DyadicPow.LN2 + 1)) (13 - ey))
+destruct (Wide.shr_up (Wide.mul_wide (my * Z.abs e) (DyadicPow.LN2 + 1)) (13 - ey))
   as [hiA |] eqn:EA2; [| discriminate Ht].
-destruct (DyadicPow.signed (xorb (lt y zero) (e <? 0)) loA hiA) as [(al, ah) |] eqn:EA3;
+destruct (Wide.signed (xorb (lt y zero) (e <? 0)) loA hiA) as [(al, ah) |] eqn:EA3;
   [| discriminate Ht].
-destruct (DyadicPow.shr_dn (DyadicPow.mul_wide my (Z.abs T - (if T <? 0 then 1 else 0)%Z))
+destruct (Wide.shr_dn (Wide.mul_wide my (Z.abs T - (if T <? 0 then 1 else 0)%Z))
   (12 + g - ey)) as [loB |] eqn:EB1; [| discriminate Ht].
-destruct (DyadicPow.shr_up (DyadicPow.mul_wide my (Z.abs T + (if 0 <? T then 1 else 0)%Z))
+destruct (Wide.shr_up (Wide.mul_wide my (Z.abs T + (if 0 <? T then 1 else 0)%Z))
   (12 + g - ey)) as [hiB |] eqn:EB2; [| discriminate Ht].
-destruct (DyadicPow.signed (xorb (lt y zero) (T <? 0)) loB hiB) as [(bl, bh) |] eqn:EB3;
+destruct (Wide.signed (xorb (lt y zero) (T <? 0)) loB hiB) as [(bl, bh) |] eqn:EB3;
   [| discriminate Ht].
-destruct (DyadicPow.shr_dn (DyadicPow.mul_wide (my * Z.abs Zz) (ql - 1)) (75 - ey))
+destruct (Wide.shr_dn (Wide.mul_wide (my * Z.abs Zz) (ql - 1)) (75 - ey))
   as [loC |] eqn:EC1; [| discriminate Ht].
-destruct (DyadicPow.shr_up (DyadicPow.mul_wide (my * Z.abs Zz) (qh + 1)) (75 - ey))
+destruct (Wide.shr_up (Wide.mul_wide (my * Z.abs Zz) (qh + 1)) (75 - ey))
   as [hiC |] eqn:EC2; [| discriminate Ht].
-destruct (DyadicPow.signed (xorb (lt y zero) (Zz <? 0)) loC hiC) as [(cl, ch) |] eqn:EC3;
+destruct (Wide.signed (xorb (lt y zero) (Zz <? 0)) loC hiC) as [(cl, ch) |] eqn:EC3;
   [| discriminate Ht].
 destruct (checked_i 128 (al + bl)) as [t1 |] eqn:E1; [| discriminate Ht].
 destruct (checked_i 128 (t1 + cl)) as [t2 |] eqn:E2; [| discriminate Ht].

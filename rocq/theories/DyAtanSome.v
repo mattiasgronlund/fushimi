@@ -7,7 +7,9 @@
     [atan2_near_some]). The rules return [Some] or call [pi_times_with] at
     [±1/4], [±1/2], [±3/4] or [±1], whose constants [pi_bounds] gives; the
     fast path returns an [option] whose [None] declines, so that the
-    driver goes on to [ziv] or [ziv_near]; and these return by
+    driver goes on to the accurate stage, which returns at every finite
+    [x] ([AccAtan.acc_atan_dir_some] and [AccAtan.acc_atan_near_some]),
+    and where it declines to [ziv] or [ziv_near]; and these return by
     [ziv_some] and [ziv_near_some] of [DyNoPanic.v], as the evaluations
     [ev_atan] at a finite [x] and [ev_atan2] at finite [y <> 0] and
     [x <> 0], the only arguments at which the drivers call them, return a
@@ -22,6 +24,7 @@ From Fushimi Require Import Model Mpfr Limbs Elementary LogReal AtanReal DyRound
   DyLogCore DyLog DyLogHyp AtanSeries AtanIdent DyConstPi DyAtanTiny DyAtanCore DyAtan
   MpfrRound NearF64 DyConvNear DyDriverNear DyAtanMidQ DyAtanNear AtanPiConst DyNoPanic
   DyAtanEnclSome.
+From Fushimi Require AccAtan.
 
 Open Scope Z_scope.
 
@@ -233,19 +236,25 @@ Qed.
 (** ** The functions *)
 
 (** NaN gives [x], [|x| >= 2^54] (with [±∞]) [pi_times_with] at [±1/2],
-    a tiny [x] its rule, and the others the fast path or [ziv] of
-    [ev_atan x] for a finite [x]. *)
+    a tiny [x] its rule, and the others, finite, the fast path, the
+    accurate stage, which never panics at a finite [x]
+    ([AccAtan.acc_atan_dir_some]), or [ziv] of [ev_atan x]. *)
 Theorem atan_dir_some : forall x up, exists v, DyadicAtan.atan_dir x up = Some v.
 Proof.
 intros x up. unfold DyadicAtan.atan_dir, DyadicAtan.atan_dir_with.
 destruct (is_nan x) eqn:Nx; cbv iota; [eexists; reflexivity|].
 destruct (ge (fabs x) DyadicAtan.huge_atan) eqn:G0; cbv iota; [as_pi_rule pi_times_some|].
+assert (Fx : is_finite x = true).
+{ destruct x as [s|s| |s m e Hb]; try reflexivity.
+  - destruct s; vm_compute in G0; discriminate G0.
+  - discriminate Nx. }
 destruct (lt (fabs x) DyadicExp.tiny_hyp); cbv iota; [eexists; reflexivity|].
 destruct (DyadicAtan.fast_atan_dir false x up); [eexists; reflexivity|].
-apply ziv_some. intros n Hn. apply (ev_atan_some x n Hn).
-destruct x as [s|s| |s m e Hb]; try reflexivity.
-- destruct s; vm_compute in G0; discriminate G0.
-- discriminate Nx.
+unfold DyadicAtan.atan_slow_dir_with.
+destruct (DyadicAtan.acc_atan_dir x up) as [[w|]|] eqn:A; cbv beta iota.
+- eexists; reflexivity.
+- apply ziv_some. intros n Hn. exact (ev_atan_some x n Hn Fx).
+- exfalso. exact (AccAtan.acc_atan_dir_some x up Fx A).
 Qed.
 
 Theorem atan_near_some : forall x, exists v, DyadicAtan.atan_near x = Some v.
@@ -253,12 +262,17 @@ Proof.
 intros x. unfold DyadicAtan.atan_near, DyadicAtan.atan_near_with.
 destruct (is_nan x) eqn:Nx; cbv iota; [eexists; reflexivity|].
 destruct (ge (fabs x) DyadicAtan.huge_atan) eqn:G0; cbv iota; [as_pi_rule pi_times_near_some|].
+assert (Fx : is_finite x = true).
+{ destruct x as [s|s| |s m e Hb]; try reflexivity.
+  - destruct s; vm_compute in G0; discriminate G0.
+  - discriminate Nx. }
 destruct (lt (fabs x) DyadicExp.tiny_near); cbv iota; [eexists; reflexivity|].
 destruct (DyadicAtan.fast_atan_near false x); [eexists; reflexivity|].
-apply ziv_near_some. intros n Hn. apply (ev_atan_some x n Hn).
-destruct x as [s|s| |s m e Hb]; try reflexivity.
-- destruct s; vm_compute in G0; discriminate G0.
-- discriminate Nx.
+unfold DyadicAtan.atan_slow_near_with.
+destruct (DyadicAtan.acc_atan_near x) as [[w|]|] eqn:A; cbv beta iota.
+- eexists; reflexivity.
+- apply ziv_near_some. intros n Hn. exact (ev_atan_some x n Hn Fx).
+- exfalso. exact (AccAtan.acc_atan_near_some x Fx A).
 Qed.
 
 (** NaN gives NaN; the zero and infinite arguments [pi_times_with] at

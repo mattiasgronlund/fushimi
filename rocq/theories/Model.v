@@ -17,12 +17,13 @@
     and [Dyadic] do the same for the loops on limbs of [src/limbs.rs], for
     the operations of [Nat] in [src/nat.rs] that those functions of
     [src/parse.rs] and [src/format/digits.rs] call, and for the dyadic
-    kernel of [src/dyadic.rs]. The sections [DyadicConsts], [Fast],
+    kernel of [src/dyadic.rs]. The sections [DyadicConsts], [Fast], [Wide],
     [DyadicExp], [DyadicLog], [DyadicAtan] and [DyadicTrig] do the same for
     the tables and functions of [src/dyadic/consts.rs] that give the
     kernel ln 2, ln 10 and π, for the rounding tests of the fast paths in
-    [src/dyadic/fast.rs], and for the kernel's exponential and hyperbolic
-    functions in [src/dyadic/exp.rs], with the tables of its fast path in
+    [src/dyadic/fast.rs], for the wide integer products of the accurate
+    phases in [src/dyadic/wide.rs], and for the kernel's exponential and
+    hyperbolic functions in [src/dyadic/exp.rs], with the tables of its fast path in
     [src/dyadic/exp/tables.rs], logarithms and inverse hyperbolic functions in
     [src/dyadic/log.rs], inverse trigonometric functions in
     [src/dyadic/atan.rs] and trigonometric functions in
@@ -87,6 +88,7 @@ From Flocq Require Import Core.Core IEEE754.BinarySingleNaN.
 From Flocq Require IEEE754.Binary IEEE754.Bits.
 From Fushimi Require ModelTrigTable.
 From Fushimi Require ModelAsinTable.
+From Fushimi Require ModelAccAtanTable.
 From Fushimi Require ModelPowTable.
 
 Open Scope Z_scope.
@@ -2258,6 +2260,85 @@ Definition dd_sqrt (fma : bool) (ah al : f64) : f64 * f64 :=
   fast_two_sum s c.
 
 End Fast.
+
+(** ** The wide integer products of the dyadic kernel
+
+    The functions of [src/dyadic/wide.rs], which the accurate phases of
+    [src/dyadic/pow/acc.rs] and [src/dyadic/atan/acc.rs] share: the
+    product of two [u128]s as its high and low 128 bits, that product or
+    a 256-bit number shifted right and rounded down and up, and bounds on
+    a magnitude made signed. The [u128]s, [i128]s and [i64]s are [Z]s,
+    and the operations that cannot overflow are computed without a check.
+    [AccPowArith.v] proves them. *)
+Module Wide.
+
+(** [M64]. *)
+Definition m64 : Z := 2 ^ 64 - 1.
+
+(** [fn mul_wide(a: u128, b: u128) -> (u128, u128)], where [mid << 64],
+    which drops the bits of [mid] from 2 ^ 64 up, is
+    [Z.shiftl mid 64 mod 2 ^ 128]. *)
+Definition mul_wide (a b : Z) : Z * Z :=
+  let a0 := Z.land a m64 in
+  let a1 := Z.shiftr a 64 in
+  let b0 := Z.land b m64 in
+  let b1 := Z.shiftr b 64 in
+  let p00 := a0 * b0 in
+  let p01 := a0 * b1 in
+  let p10 := a1 * b0 in
+  let p11 := a1 * b1 in
+  let mid := Z.shiftr p00 64 + Z.land p01 m64 + Z.land p10 m64 in
+  (p11 + Z.shiftr p01 64 + Z.shiftr p10 64 + Z.shiftr mid 64,
+   Z.lor (Z.shiftl mid 64 mod 2 ^ 128) (Z.land p00 m64)).
+
+(** [fn shr_dn((hi, lo): (u128, u128), s: i64) -> Option<u128>], where
+    the [<<]s of [u128]s, which drop the bits from 2 ^ 128 up, are
+    [mod 2 ^ 128], and the [&&], whose right side is not evaluated where
+    its left is false, is [&&] of [bool]s. *)
+Definition shr_dn (p : Z * Z) (s : Z) : option Z :=
+  let '(hi, lo) := p in
+  if 256 <=? s then Some 0
+  else if 128 <=? s then Some (Z.shiftr hi (s - 128))
+  else if 0 <? s then
+    if negb (Z.shiftr hi s =? 0) then None
+    else Some (Z.lor (Z.shiftl hi (128 - s) mod 2 ^ 128) (Z.shiftr lo s))
+  else if negb (hi =? 0) then None
+  else if s =? 0 then Some lo
+  else if (-128 <? s) && (Z.shiftr lo (128 + s) =? 0) then Some (Z.shiftl lo (- s) mod 2 ^ 128)
+  else if lo =? 0 then Some 0
+  else None.
+
+(** [fn shr_up((hi, lo): (u128, u128), s: i64) -> Option<u128>], where
+    [q.checked_add(..)] is [checked_u 128]. *)
+Definition shr_up (p : Z * Z) (s : Z) : option Z :=
+  let '(hi, lo) := p in
+  let* q := shr_dn (hi, lo) s in
+  let dropped :=
+    if 256 <=? s then negb (Z.lor hi lo =? 0)
+    else if 128 <=? s then negb (lo =? 0) || negb (Z.land hi (Z.shiftl 1 (s - 128) - 1) =? 0)
+    else if 0 <? s then negb (Z.land lo (Z.shiftl 1 s - 1) =? 0)
+    else false in
+  checked_u 128 (q + (if dropped then 1 else 0)).
+
+(** [fn mul_dn(a: u128, b: u128, s: u32) -> u128] and [fn mul_up(a: u128,
+    b: u128, s: u32) -> u128], as [shr_dn] for [0 < s < 128]. *)
+Definition mul_dn (a b s : Z) : Z :=
+  let '(hi, lo) := mul_wide a b in
+  Z.lor (Z.shiftl hi (128 - s) mod 2 ^ 128) (Z.shiftr lo s).
+
+Definition mul_up (a b s : Z) : Z :=
+  let '(hi, lo) := mul_wide a b in
+  Z.lor (Z.shiftl hi (128 - s) mod 2 ^ 128) (Z.shiftr lo s)
+  + (if Z.land lo (Z.shiftl 1 s - 1) =? 0 then 0 else 1).
+
+(** [fn signed(neg: bool, lo: u128, hi: u128) -> Option<(i128, i128)>],
+    where [i128::try_from(..).ok()] is [checked_i 128]. *)
+Definition signed (neg : bool) (lo hi : Z) : option (Z * Z) :=
+  let* lo := checked_i 128 lo in
+  let* hi := checked_i 128 hi in
+  Some (if neg then (- hi, - lo) else (lo, hi)).
+
+End Wide.
 
 (** ** The exponential and hyperbolic functions of the dyadic kernel
 
@@ -5310,6 +5391,356 @@ Definition exact_div (fma : bool) (y x : f64) : option f64 :=
   let p := mul qs x in
   if eq p ys && eq (Generic.two_prod_err fma qs x p) zero then Some q else None.
 
+(** The accurate stage of [src/dyadic/atan/acc.rs], which [atan] tries
+    after the fast path and before [ziv], and its form rounded to nearest
+    before [ziv_near], as the drivers below do. Its
+    [u128]s, [u64]s, [u32]s and [i64]s are [Z]s: the
+    conversions that cannot change a value ([u128::from] of a [u64],
+    [i64::from] of a [u32], [i as u128] of the [usize] [i], and [as u64]
+    of the bits of a [u128] from 2^64 up) are left out, [u128::from(b)]
+    of a [bool] [b] is [if b then 1 else 0], [?] is [let*], the [<<]s of
+    [u128]s that can drop bits from 2^128 up are [mod 2 ^ 128], and the
+    operations that cannot overflow, as the comments of [acc.rs] say, are
+    computed without a check. Rust compares tuples, and so pairs,
+    lexicographically: [a < b] and [a <= b] of two pairs are [pair_lt a
+    b] and [pair_le a b]. Without the statements under [#[cfg(test)]],
+    which only the tests compile, [failed()] is [None] and [off()] is
+    [false], as the definitions below write them. [AccAtanTables.v] proves
+    the tables ([acc_atan_table_floor] and [acc_pio2_table_floor]),
+    [AccAtanArith.v] the arithmetic of pairs, [AccAtanPoly.v] the
+    polynomial ([acc_q_correct] and [acc_q_atan]), [shr_pair] and
+    [atan_small], [AccAtanAngle.v] [acc_angle] and [acc_turn],
+    [AccAtanFront.v] [acc_split], and [AccAtan.v] the rounding
+    ([to_dyadics], [round_dir] and [round_near]) and [acc_atan], with its
+    [_bounds], [_dir] and [_near].
+
+    [type Pair = (u128, u128)], the 256-bit integer hi 2^128 + lo as
+    [(hi, lo)], and [type Bounds = (u128, u128, i64)]. *)
+Definition Pair : Type := (Z * Z)%type.
+Definition Bounds : Type := (Z * Z * Z)%type.
+
+Definition pair_lt (a b : Pair) : bool :=
+  (fst a <? fst b) || ((fst a =? fst b) && (snd a <? snd b)).
+Definition pair_le (a b : Pair) : bool :=
+  (fst a <? fst b) || ((fst a =? fst b) && (snd a <=? snd b)).
+
+(** [ACC_ATAN] and [ACC_PIO2] of [src/dyadic/atan/acc_table.rs]:
+    floor(atan(i / 64) 2^190) for [i] from 0 to 64, and floor(π/2 2^190),
+    each as [[l0, l1, l2]], its 64-bit limbs from the lowest, for l0 + l1
+    2^64 + l2 2^128, in [ModelAccAtanTable.v], which a test of
+    [src/dyadic/atan/tests.rs] generates along with [acc_table.rs] and
+    checks against it. [limbs_pair [l0; l1; l2]] is the pair
+    [(u128::from(l2), u128::from(l1) << 64 | u128::from(l0))] that
+    [acc_angle] and [acc_turn] make of [ACC_ATAN[i]] and [ACC_PIO2], where
+    the [<<] drops no bit, as [l1 < 2^64]. The defaults of [nth] are never
+    taken: [i] is in [[0, 64]], and each entry has 3 limbs. *)
+Definition ACC_ATAN : list (list Z) := ModelAccAtanTable.ACC_ATAN.
+Definition ACC_PIO2 : list Z := ModelAccAtanTable.ACC_PIO2.
+
+Definition limbs_pair (r : list Z) : Pair :=
+  (nth 2 r 0, Z.lor (Z.shiftl (nth 1 r 0) 64) (nth 0 r 0)).
+
+(** [ACC_C k] is [ACC_C[k]], 2^127 / (2k + 1) rounded down for [k] in
+    [0..=8], so that [ACC_C[0]] is 2^127. *)
+Definition ACC_C (k : nat) : Z := 2 ^ 127 / (2 * Z.of_nat k + 1).
+
+(** [V_MAX], 2^113 + 2^94. *)
+Definition V_MAX : Z := 2 ^ 113 + 2 ^ 94.
+
+(** [fn add_pair(a: Pair, b: Pair) -> Pair] and [fn sub_pair(a: Pair, b:
+    Pair) -> Pair], where [a.1.overflowing_add(b.1)] and
+    [a.1.overflowing_sub(b.1)] are the sum and the difference [mod 2 ^
+    128] and whether the exact one is out of the range of [u128]. *)
+Definition add_pair (a b : Pair) : Pair :=
+  let lo := (snd a + snd b) mod 2 ^ 128 in
+  let carry := 2 ^ 128 <=? snd a + snd b in
+  (fst a + fst b + (if carry then 1 else 0), lo).
+
+Definition sub_pair (a b : Pair) : Pair :=
+  let lo := (snd a - snd b) mod 2 ^ 128 in
+  let borrow := snd a <? snd b in
+  (fst a - fst b - (if borrow then 1 else 0), lo).
+
+(** [fn shl_pair((hi, lo): Pair, s: u32) -> Pair], where [s] is below
+    256 where it is called, so that no [<<] shifts by 128 or more. *)
+Definition shl_pair (p : Pair) (s : Z) : Pair :=
+  let '(hi, lo) := p in
+  if 128 <=? s then (Z.shiftl lo (s - 128) mod 2 ^ 128, 0)
+  else if 0 <? s then
+    (Z.lor (Z.shiftl hi s mod 2 ^ 128) (Z.shiftr lo (128 - s)), Z.shiftl lo s mod 2 ^ 128)
+  else (hi, lo).
+
+(** [fn shr_pair((hi, lo): Pair, s: u32, up: bool) -> Pair], where the
+    [||], whose right side is not evaluated where its left is true, is
+    [||] of [bool]s, as in [Wide.shr_up]. [AccAtanPoly.v] proves it
+    ([shr_pair_dn] and [shr_pair_up]). *)
+Definition shr_pair (p : Pair) (s : Z) (up : bool) : Pair :=
+  let '(hi, lo) := p in
+  let '(q, dropped) :=
+    if 256 <=? s then ((0, 0), negb (Z.lor hi lo =? 0))
+    else if 128 <=? s then
+      ((0, Z.shiftr hi (s - 128)),
+       negb (lo =? 0) || negb (Z.land hi (Z.shiftl 1 (s - 128) - 1) =? 0))
+    else if 0 <? s then
+      ((Z.shiftr hi s, Z.lor (Z.shiftl hi (128 - s) mod 2 ^ 128) (Z.shiftr lo s)),
+       negb (Z.land lo (Z.shiftl 1 s - 1) =? 0))
+    else ((hi, lo), false) in
+  add_pair q (0, if up && dropped then 1 else 0).
+
+(** [fn bit_len((hi, lo): Pair) -> u32] *)
+Definition bit_len (p : Pair) : Z :=
+  let '(hi, lo) := p in
+  if negb (hi =? 0) then 256 - leading_zeros 128 hi else 128 - leading_zeros 128 lo.
+
+(** [k as f64] for a [u128] [k], which rounds to nearest, ties to even,
+    as [of_u64], and [c as u128], which saturates, and is 0 for NaN. *)
+Definition of_u128 (k : Z) : f64 := binary_normalize 53 1024 _ _ mode_NE k 0 false.
+
+Definition to_u128 (c : f64) : Z :=
+  match c with
+  | B754_infinity s => if s then 0 else 2 ^ 128 - 1
+  | _ => Z.max 0 (Z.min (2 ^ 128 - 1) (Btrunc c))
+  end.
+
+(** [fn pair_f64((hi, lo): Pair) -> f64], where [hi as f64] and [lo as
+    f64] are [of_u128]. *)
+Definition pair_f64 (p : Pair) : f64 :=
+  let '(hi, lo) := p in add (mul (of_u128 hi) two_128) (of_u128 lo).
+
+(** [fn to_bounds(lo: Pair, hi: Pair, e: i64) -> Option<Bounds>] *)
+Definition to_bounds (lo hi : Pair) (e : Z) : option Bounds :=
+  let s := bit_len hi - 128 in
+  let* l := Wide.shr_dn lo s in
+  let* h := Wide.shr_up hi s in
+  Some (l, h, e + s).
+
+(** [fn quot_rem(a: u128, b: u128, q: u128) -> (bool, f64)], where the
+    pair [x], [(a >> 1, a << 127)], is [a 2^127]. *)
+Definition quot_rem (a b q : Z) : bool * f64 :=
+  let x := (Z.shiftr a 1, Z.shiftl a 127 mod 2 ^ 128) in
+  let p := Wide.mul_wide q b in
+  if pair_lt x p then (true, pair_f64 (sub_pair p x)) else (false, pair_f64 (sub_pair x p)).
+
+(** The loop [for _ in 0..2] of [quot], run [n] times, where [r / bf] is
+    [div r bf], and [q.checked_sub(c)] and [q.checked_add(c)] are
+    [checked_u 128]. *)
+Fixpoint quot_loop (n : nat) (a b : Z) (bf : f64) (q : Z) : option Z :=
+  match n with
+  | O => Some q
+  | S j =>
+      let '(neg, r) := quot_rem a b q in
+      let c := to_u128 (div r bf) in
+      let* q := if neg then checked_u 128 (q - c) else checked_u 128 (q + c) in
+      quot_loop j a b bf q
+  end.
+
+(** [fn quot(a: u128, b: u128) -> Option<u128>], where [TWO_128 / 2.0] is
+    [div two_128 DyadicExp.two]. *)
+Definition quot (a b : Z) : option Z :=
+  let bf := of_u128 b in
+  let q := to_u128 (mul (div (of_u128 a) bf) (div two_128 DyadicExp.two)) in
+  quot_loop 2 a b bf q.
+
+(** [fn quot_dn(a: u128, b: u128) -> Option<u128>] and [fn quot_up(a:
+    u128, b: u128) -> Option<u128>], where [failed()] is [None], the [&&]
+    of [quot_dn], whose right side is not evaluated where its left is
+    false, is [&&] of [bool]s, and [q.checked_add(1)] is [checked_u
+    128]. *)
+Definition quot_dn (a b : Z) : option Z :=
+  let x := (Z.shiftr a 1, Z.shiftl a 127 mod 2 ^ 128) in
+  let* q := quot a b in
+  if pair_le (Wide.mul_wide q b) x then Some q
+  else if negb (q =? 0) && pair_le (Wide.mul_wide (q - 1) b) x then Some (q - 1)
+  else None.
+
+Definition quot_up (a b : Z) : option Z :=
+  let x := (Z.shiftr a 1, Z.shiftl a 127 mod 2 ^ 128) in
+  let* q := quot a b in
+  if pair_le x (Wide.mul_wide q b) then Some q
+  else
+    let* q := checked_u 128 (q + 1) in
+    if pair_le x (Wide.mul_wide q b) then Some q else None.
+
+(** The loop [for &c in ACC_C[..8].iter().rev() { (sl, sh) = (c -
+    mul_up(vh, sh, 127), c + 1 - mul_dn(vl, sl, 127)); }] of [acc_q], run
+    [n] times from [ACC_C[n - 1]] down. [AccAtanPoly.v] proves that it
+    does not overflow and bounds it ([acc_q_correct]). *)
+Fixpoint acc_q_loop (n : nat) (vl vh sl sh : Z) : Z * Z :=
+  match n with
+  | O => (sl, sh)
+  | S k =>
+      let c := ACC_C k in
+      acc_q_loop k vl vh (c - Wide.mul_up vh sh 127) (c + 1 - Wide.mul_dn vl sl 127)
+  end.
+
+(** [fn acc_q(vl: u128, vh: u128) -> (u128, u128)]: the loop from
+    [(ACC_C[8], ACC_C[8] + 1)], then the remainder [sl - 1].
+    [AccAtanPoly.v] bounds it ([acc_q_atan]). *)
+Definition acc_q (vl vh : Z) : Z * Z :=
+  let '(sl, sh) := acc_q_loop 8 vl vh (ACC_C 8) (ACC_C 8 + 1) in
+  (sl - 1, sh).
+
+(** [fn atan_small(ql: u128, qh: u128, e: i64) -> Option<(Pair, Pair)>],
+    where [u32::try_from(-63 - e).ok()] is [checked_u 32 (-63 - e)].
+    [AccAtanPoly.v] proves it ([atan_small_correct]). *)
+Definition atan_small (ql qh e : Z) : option (Pair * Pair) :=
+  let s := -2 * e - 127 in
+  let* vl := Wide.shr_dn (Wide.mul_wide ql ql) s in
+  let* vh := Wide.shr_up (Wide.mul_wide qh qh) s in
+  if V_MAX <? vh then None else
+  let '(sl, sh) := acc_q vl vh in
+  let* s := checked_u 32 (-63 - e) in
+  Some (shr_pair (Wide.mul_wide ql sl) s false, shr_pair (Wide.mul_wide qh sh) s true).
+
+(** [fn scaled(x: u128, c: u128, s: u32) -> Pair] *)
+Definition scaled (x c s : Z) : Pair := shl_pair (Wide.mul_wide x c) s.
+
+(** [fn acc_angle(n: Bounds, d: Bounds, q: f64) -> Option<(Pair, Pair)>],
+    where [64.0] is written with [from_bits], [0.5] is [half], and [f as
+    usize] of [f = q * 64.0 + 0.5], which saturates and is 0 for NaN, and
+    then [.min(64)], are [f] rounded toward zero and clamped to [[0, 64]],
+    with 64 for +∞ and 0 for -∞, for a [usize] of 32 or 64 bits.
+    [en.min(ed)] is [Z.min], [u32::try_from(s).ok().filter(|&s| s <= 64)]
+    is [Some s] for [s] from 0 to 64 and [None] otherwise, [ah == (0, 0)]
+    is [(fst ah =? 0) && (snd ah =? 0)], and the [return None] where [A]
+    may be of either sign is [None]. [AccAtanAngle.v] proves it
+    ([acc_angle_correct]). *)
+Definition acc_angle (n d : Bounds) (q : f64) : option (Pair * Pair) :=
+  let f := add (mul q (from_bits 0x4050000000000000)) half in
+  let i :=
+    match f with
+    | B754_infinity s => if s then 0 else 64
+    | _ => Z.max 0 (Z.min 64 (Btrunc f))
+    end in
+  let '(nl, nh, en) := n in
+  let '(dl, dh, ed) := d in
+  let* (al, ah, ea, bl, bh, eb, neg) :=
+    if i =? 0 then Some ((0, nl), (0, nh), en, (0, dl), (0, dh), ed, false)
+    else
+      let e := Z.min en ed in
+      let* sn := if (0 <=? en - e) && (en - e <=? 64) then Some (en - e) else None in
+      let* sd := if (0 <=? ed - e) && (ed - e <=? 64) then Some (ed - e) else None in
+      let c := i in
+      let '(pl, ph) := (scaled nl 64 sn, scaled nh 64 sn) in
+      let '(ml, mh) := (scaled dl c sd, scaled dh c sd) in
+      let bl := add_pair (scaled dl 64 sd) (scaled nl c sn) in
+      let bh := add_pair (scaled dh 64 sd) (scaled nh c sn) in
+      if pair_le mh pl then Some (sub_pair pl mh, sub_pair ph ml, e, bl, bh, e, false)
+      else if pair_le ph ml then Some (sub_pair ml ph, sub_pair mh pl, e, bl, bh, e, true)
+      else None in
+  let* (xl, xh) :=
+    if (fst ah =? 0) && (snd ah =? 0) then Some ((0, 0), (0, 0))
+    else
+      let* (al, ah, ea) := to_bounds al ah ea in
+      let* (bl, bh, eb) := to_bounds bl bh eb in
+      let* ql := quot_dn al bh in
+      let* qh := quot_up ah bl in
+      atan_small ql qh (ea - eb - 127) in
+  let t := limbs_pair (nth (Z.to_nat i) ACC_ATAN nil) in
+  let t1 := add_pair t (0, 1) in
+  Some (if neg then (sub_pair t xh, sub_pair t1 xl) else (add_pair t xl, add_pair t1 xh)).
+
+(** [fn acc_turn(k: u32, minus: bool, (al, ah): (Pair, Pair)) -> (Pair,
+    Pair)], where the [_] of [match k] is [k] 2 and above.
+    [AccAtanAngle.v] proves it ([acc_turn_correct]). *)
+Definition acc_turn (k : Z) (minus : bool) (a : Pair * Pair) : Pair * Pair :=
+  let '(al, ah) := a in
+  let p := limbs_pair ACC_PIO2 in
+  let '(pl, ph) :=
+    if k =? 0 then ((0, 0), (0, 0))
+    else if k =? 1 then (p, add_pair p (0, 1))
+    else (shl_pair p 1, shl_pair (add_pair p (0, 1)) 1) in
+  if minus then (sub_pair pl ah, sub_pair ph al) else (add_pair pl al, add_pair ph ah).
+
+(** [fn to_dyadics(neg: bool, (rl, rh): (Pair, Pair)) -> (Dyadic<2>,
+    Dyadic<2>)], with [None] where [round] panics, where [round] is
+    [Dyadic.round], and [lo as u64] and [hi as u64] are [mod 2 ^ 64]. *)
+Definition to_dyadics (neg : bool) (r : Pair * Pair)
+  : option (Dyadic.dyadic * Dyadic.dyadic) :=
+  let '(rl, rh) := r in
+  let limbs := fun p : Pair =>
+    let '(hi, lo) := p in lo mod 2 ^ 64 :: Z.shiftr lo 64 :: hi mod 2 ^ 64 :: Z.shiftr hi 64 :: nil in
+  if neg then
+    let* l := Dyadic.round 2 true (limbs rh) (-190) false false in
+    let* h := Dyadic.round 2 true (limbs rl) (-190) false true in
+    Some (l, h)
+  else
+    let* l := Dyadic.round 2 false (limbs rl) (-190) false false in
+    let* h := Dyadic.round 2 false (limbs rh) (-190) false true in
+    Some (l, h).
+
+(** [fn round_dir(bounds: Option<(Dyadic<2>, Dyadic<2>)>, up: bool) ->
+    Option<f64>] and [fn round_near(bounds: Option<(Dyadic<2>,
+    Dyadic<2>)>) -> Option<f64>], with [Some None] where they return
+    [None], and [None] where they panic. *)
+Definition round_dir (bounds : option (Dyadic.dyadic * Dyadic.dyadic)) (up : bool)
+  : option (option f64) :=
+  match bounds with
+  | None => Some None
+  | Some (lo, hi) =>
+      let* lo := Dyadic.to_f64 2 lo up in
+      let* hi := Dyadic.to_f64 2 hi up in
+      Some (if to_bits lo =? to_bits hi then Some lo else None)
+  end.
+
+Definition round_near (bounds : option (Dyadic.dyadic * Dyadic.dyadic)) : option (option f64) :=
+  match bounds with
+  | None => Some None
+  | Some (lo, hi) =>
+      let* lo := Dyadic.to_f64_near 2 lo in
+      let* hi := Dyadic.to_f64_near 2 hi in
+      Some (if to_bits lo =? to_bits hi then Some lo else None)
+  end.
+
+(** [fn split(t: f64) -> (u128, i64)] of [acc.rs], named [acc_split] as
+    [split] is that of [atan.rs] above, where [b & ((1 << 52) - 1) | 1 <<
+    52] is [Z.lor (Z.land b (2 ^ 52 - 1)) (2 ^ 52)]. [AccAtanFront.v]
+    proves it ([acc_split_correct]). *)
+Definition acc_split (t : f64) : Z * Z :=
+  let b := to_bits t in
+  (Z.lor (Z.land b (2 ^ 52 - 1)) (2 ^ 52), 1075 - Z.shiftr b 52).
+
+(** [pub(super) fn acc_atan(x: f64) -> Option<(Pair, Pair, bool)>], where
+    [(TINY_ASIN..HUGE_ATAN).contains(&t)] is [le tiny_asin t && lt t
+    huge_atan], [1.0] is [DyadicExp.one], [m << 75] drops no bit, as [m <
+    2^53], and [r.0] and [r.1] are [fst r] and [snd r]. *)
+Definition acc_atan (x : f64) : option (Pair * Pair * bool) :=
+  let t := fabs x in
+  if negb (le tiny_asin t && lt t huge_atan) then None else
+  let '(m, k) := acc_split t in
+  let tb := (Z.shiftl m 75, Z.shiftl m 75, - k - 75) in
+  let one := (2 ^ 127, 2 ^ 127, -127) in
+  let* r :=
+    if le t DyadicExp.one then
+      let* a := acc_angle tb one t in Some (acc_turn 0 false a)
+    else
+      let* a := acc_angle one tb (div DyadicExp.one t) in Some (acc_turn 1 true a) in
+  Some (fst r, snd r, lt x zero).
+
+(** [fn acc_atan_bounds(x: f64) -> Option<(Dyadic<2>, Dyadic<2>)>], where
+    [off()] is [false], with [Some None] where it returns [None], and
+    [None] where it panics, as [DyadicPow.acc_bounds]. *)
+Definition acc_atan_bounds (x : f64) : option (option (Dyadic.dyadic * Dyadic.dyadic)) :=
+  match acc_atan x with
+  | None => Some None
+  | Some (rl, rh, neg) =>
+      let* b := to_dyadics neg (rl, rh) in
+      Some (Some b)
+  end.
+
+(** [pub(super) fn acc_atan_dir(x: f64, up: bool) -> Option<f64>] and
+    [pub(super) fn acc_atan_near(x: f64) -> Option<f64>], with [Some None]
+    where they return [None], and [None] where they panic. [AccAtan.v]
+    proves them, with [acc_atan] and [acc_atan_bounds]
+    ([acc_atan_bounds_correct], [acc_atan_dir_correct] and the others). *)
+Definition acc_atan_dir (x : f64) (up : bool) : option (option f64) :=
+  let* b := acc_atan_bounds x in
+  round_dir b up.
+
+Definition acc_atan_near (x : f64) : option (option f64) :=
+  let* b := acc_atan_bounds x in
+  round_near b.
+
 (** The first level of [ziv] and [ziv_near] for [acos]: [fn acos_start(x:
     f64) -> usize], where [x != 1.0] is [negb (eq x DyadicExp.one)] and
     [usize::from(b)] of a [bool] [b] is [Nat.b2n b]. [atan] and [asin]
@@ -5326,12 +5757,14 @@ Definition acos_start (x : f64) : nat := 1 + Nat.b2n (negb (eq x DyadicExp.one))
 
     [atan], [asin], [acos] and [atan2] try the fast path after their rules
     and before [ziv], and their forms rounded to nearest before
-    [ziv_near]. The fast path takes [FMA] as an argument, which the
+    [ziv_near]; [atan] then tries the accurate stage ([acc_atan_dir] and
+    [acc_atan_near] above), and calls [ziv] where it declines. The fast path takes [FMA] as an argument, which the
     entries of the file pick as in [DyadicExp] (the section [Driver]), and
     the functions below pass [false]:
     [FastAtan.fast_atan_dir_fma], [FastAsin.fast_asin_dir_fma] and the
     others show that [true] gives the same result at every argument that
-    reaches it.
+    reaches it. The arm of the stage uses [AccAtan.v]
+    ([AccAtan.acc_atan_dir_correct]).
 
     [DyAtanSome.v] and [DyAsinSome.v] show that [atan_dir], [atan_near],
     [atan2_dir], [atan2_near], [asin_dir], [asin_near], [acos_dir] and
@@ -5412,6 +5845,12 @@ Definition midpoint_quotient (y x : f64) : option (option f64) :=
           | None => None
           end).
 
+(** [fn atan_slow_dir<const UP: bool>(x: f64) -> f64], with [up] for
+    [UP]: the accurate stage, and [ziv] where it declines. *)
+Definition atan_slow_dir_with (x : f64) (up : bool) : option f64 :=
+  let* r := acc_atan_dir x up in
+  match r with Some v => Some v | None => ziv (ev_atan x) up 2 end.
+
 (** [pub(crate) fn atan(x: f64, up: bool) -> f64], which calls
     [atan_dir::<true>(x)] if [up] and [atan_dir::<false>(x)] otherwise:
     this is the body of [fn atan_dir<const UP: bool>(x: f64) -> f64] with
@@ -5420,7 +5859,7 @@ Definition atan_dir_with (x : f64) (up : bool) : option f64 :=
   if is_nan x then Some x
   else if ge (fabs x) huge_atan then pi_times_with (copysign DyadicLog.half x) up
   else if lt (fabs x) DyadicExp.tiny_hyp then Some (DyadicExp.toward_zero x up)
-  else match fast_atan_dir false x up with Some r => Some r | None => ziv (ev_atan x) up 2 end.
+  else match fast_atan_dir false x up with Some r => Some r | None => atan_slow_dir_with x up end.
 
 (** [pub(crate) fn asin(x: f64, up: bool) -> f64], with [asin_dir] as
     [atan_dir] in [atan]. *)
@@ -5478,7 +5917,8 @@ Definition atan2_dir := atan2_dir_with Dyadic.ziv.
 (** The functions of the file rounded to nearest, with [ziv_near] a
     parameter, as in [DyadicExp]. [midpoint_quotient] and [tiny_quotient],
     which do not use [ziv], are those of [Driver]. [DyAtanNear.v] proves
-    them. *)
+    them, with [AccAtan.v] for the arm of the accurate stage
+    ([AccAtan.acc_atan_near_correct]). *)
 Section DriverNear.
 Variable ziv_near : (nat -> option Dyadic.encl) -> nat -> option f64.
 
@@ -5489,12 +5929,18 @@ Definition pi_times_near_with (c : f64) : option f64 :=
   | None => ziv_near (ev_pi c) 1
   end.
 
+(** [fn atan_slow_near(x: f64) -> f64]: the accurate stage, and
+    [ziv_near] where it declines. *)
+Definition atan_slow_near_with (x : f64) : option f64 :=
+  let* r := acc_atan_near x in
+  match r with Some v => Some v | None => ziv_near (ev_atan x) 2 end.
+
 (** [pub(crate) fn atan_near(x: f64) -> f64] *)
 Definition atan_near_with (x : f64) : option f64 :=
   if is_nan x then Some x
   else if ge (fabs x) huge_atan then pi_times_near_with (copysign DyadicLog.half x)
   else if lt (fabs x) DyadicExp.tiny_near then Some x
-  else match fast_atan_near false x with Some r => Some r | None => ziv_near (ev_atan x) 2 end.
+  else match fast_atan_near false x with Some r => Some r | None => atan_slow_near_with x end.
 
 (** [pub(crate) fn asin_near(x: f64) -> f64] *)
 Definition asin_near_with (x : f64) : option f64 :=
@@ -6613,8 +7059,7 @@ Definition acc_ln (i : Z) : Z := nth (Z.to_nat i) ACC_LN 0.
 Definition exp_hi (j : Z) : Z := nth (Z.to_nat j) EXP_HI 0.
 Definition exp_lo (j : Z) : Z := nth (Z.to_nat j) EXP_LO 0.
 
-(** [M64] and [FRAC] of [acc.rs]. *)
-Definition m64 : Z := 2 ^ 64 - 1.
+(** [FRAC] of [acc.rs]. *)
 Definition FRAC : Z := 2 ^ 52 - 1.
 
 (** [LOG_C[j]] and [EXP_D[j]], which [const] blocks compute:
@@ -6632,69 +7077,6 @@ Fixpoint exp_d (j : nat) : Z :=
 Definition LN2 : Z := 0xb17217f7d1cf79abc9e3b39803f2f6af.
 Definition INV_LN2 : Z := 0x5c551d94ae0bf85e.
 
-(** [fn mul_wide(a: u128, b: u128) -> (u128, u128)], where [mid << 64],
-    which drops the bits of [mid] from 2 ^ 64 up, is
-    [Z.shiftl mid 64 mod 2 ^ 128]. *)
-Definition mul_wide (a b : Z) : Z * Z :=
-  let a0 := Z.land a m64 in
-  let a1 := Z.shiftr a 64 in
-  let b0 := Z.land b m64 in
-  let b1 := Z.shiftr b 64 in
-  let p00 := a0 * b0 in
-  let p01 := a0 * b1 in
-  let p10 := a1 * b0 in
-  let p11 := a1 * b1 in
-  let mid := Z.shiftr p00 64 + Z.land p01 m64 + Z.land p10 m64 in
-  (p11 + Z.shiftr p01 64 + Z.shiftr p10 64 + Z.shiftr mid 64,
-   Z.lor (Z.shiftl mid 64 mod 2 ^ 128) (Z.land p00 m64)).
-
-(** [fn shr_dn((hi, lo): (u128, u128), s: i64) -> Option<u128>], where
-    the [<<]s of [u128]s, which drop the bits from 2 ^ 128 up, are
-    [mod 2 ^ 128], and the [&&], whose right side is not evaluated where
-    its left is false, is [&&] of [bool]s. *)
-Definition shr_dn (p : Z * Z) (s : Z) : option Z :=
-  let '(hi, lo) := p in
-  if 256 <=? s then Some 0
-  else if 128 <=? s then Some (Z.shiftr hi (s - 128))
-  else if 0 <? s then
-    if negb (Z.shiftr hi s =? 0) then None
-    else Some (Z.lor (Z.shiftl hi (128 - s) mod 2 ^ 128) (Z.shiftr lo s))
-  else if negb (hi =? 0) then None
-  else if s =? 0 then Some lo
-  else if (-128 <? s) && (Z.shiftr lo (128 + s) =? 0) then Some (Z.shiftl lo (- s) mod 2 ^ 128)
-  else if lo =? 0 then Some 0
-  else None.
-
-(** [fn shr_up((hi, lo): (u128, u128), s: i64) -> Option<u128>], where
-    [q.checked_add(..)] is [checked_u 128]. *)
-Definition shr_up (p : Z * Z) (s : Z) : option Z :=
-  let '(hi, lo) := p in
-  let* q := shr_dn (hi, lo) s in
-  let dropped :=
-    if 256 <=? s then negb (Z.lor hi lo =? 0)
-    else if 128 <=? s then negb (lo =? 0) || negb (Z.land hi (Z.shiftl 1 (s - 128) - 1) =? 0)
-    else if 0 <? s then negb (Z.land lo (Z.shiftl 1 s - 1) =? 0)
-    else false in
-  checked_u 128 (q + (if dropped then 1 else 0)).
-
-(** [fn mul_dn(a: u128, b: u128, s: u32) -> u128] and [fn mul_up(a: u128,
-    b: u128, s: u32) -> u128], as [shr_dn] for [0 < s < 128]. *)
-Definition mul_dn (a b s : Z) : Z :=
-  let '(hi, lo) := mul_wide a b in
-  Z.lor (Z.shiftl hi (128 - s) mod 2 ^ 128) (Z.shiftr lo s).
-
-Definition mul_up (a b s : Z) : Z :=
-  let '(hi, lo) := mul_wide a b in
-  Z.lor (Z.shiftl hi (128 - s) mod 2 ^ 128) (Z.shiftr lo s)
-  + (if Z.land lo (Z.shiftl 1 s - 1) =? 0 then 0 else 1).
-
-(** [fn signed(neg: bool, lo: u128, hi: u128) -> Option<(i128, i128)>],
-    where [i128::try_from(..).ok()] is [checked_i 128]. *)
-Definition signed (neg : bool) (lo hi : Z) : option (Z * Z) :=
-  let* lo := checked_i 128 lo in
-  let* hi := checked_i 128 hi in
-  Some (if neg then (- hi, - lo) else (lo, hi)).
-
 (** The loop [for &c in LOG_C[..13].iter().rev()] of [acc_t], run [n]
     times from [LOG_C[n - 1]] down, with [z > 0] as [pos]. *)
 Fixpoint log_q (n : nat) (pos : bool) (a ql qh : Z) : Z * Z :=
@@ -6703,8 +7085,8 @@ Fixpoint log_q (n : nat) (pos : bool) (a ql qh : Z) : Z * Z :=
   | S j =>
       let c := log_c j in
       let '(l, h) :=
-        if pos then (c - mul_up a qh 63, c + 1 - mul_dn a ql 63)
-        else (c + mul_dn a ql 63, c + 1 + mul_up a qh 63) in
+        if pos then (c - Wide.mul_up a qh 63, c + 1 - Wide.mul_dn a ql 63)
+        else (c + Wide.mul_dn a ql 63, c + 1 + Wide.mul_up a qh 63) in
       log_q j pos a l h
   end.
 
@@ -6713,7 +7095,9 @@ Fixpoint log_q (n : nat) (pos : bool) (a ql qh : Z) : Z * Z :=
 Fixpoint exp_p (n : nat) (wl wh pl ph : Z) : Z * Z :=
   match n with
   | O => (pl, ph)
-  | S j => let d := exp_d j in exp_p j wl wh (d + mul_dn wl pl 115) (d + 1 + mul_up wh ph 115)
+  | S j =>
+      let d := exp_d j in
+      exp_p j wl wh (d + Wide.mul_dn wl pl 115) (d + 1 + Wide.mul_up wh ph 115)
   end.
 
 (** [fn acc_t(x: f64, y: f64) -> Option<(i128, i128)>], where the
@@ -6733,20 +7117,20 @@ Definition acc_t (x y : f64) : option (Z * Z) :=
   let neg_y := lt y zero in
   let ae := my * Z.abs e in
   let s := 13 - ey in
-  let* lo := shr_dn (mul_wide ae LN2) s in
-  let* hi := shr_up (mul_wide ae (LN2 + 1)) s in
-  let* (al, ah) := signed (xorb neg_y (e <? 0)) lo hi in
+  let* lo := Wide.shr_dn (Wide.mul_wide ae LN2) s in
+  let* hi := Wide.shr_up (Wide.mul_wide ae (LN2 + 1)) s in
+  let* (al, ah) := Wide.signed (xorb neg_y (e <? 0)) lo hi in
   let t := acc_ln i in
   let tm := Z.abs t in
   let s := 12 + acc_g i - ey in
-  let* lo := shr_dn (mul_wide my (tm - (if t <? 0 then 1 else 0))) s in
-  let* hi := shr_up (mul_wide my (tm + (if 0 <? t then 1 else 0))) s in
-  let* (bl, bh) := signed (xorb neg_y (t <? 0)) lo hi in
+  let* lo := Wide.shr_dn (Wide.mul_wide my (tm - (if t <? 0 then 1 else 0))) s in
+  let* hi := Wide.shr_up (Wide.mul_wide my (tm + (if 0 <? t then 1 else 0))) s in
+  let* (bl, bh) := Wide.signed (xorb neg_y (t <? 0)) lo hi in
   let n := my * a in
   let s := 75 - ey in
-  let* lo := shr_dn (mul_wide n ql) s in
-  let* hi := shr_up (mul_wide n qh) s in
-  let* (cl, ch) := signed (xorb neg_y (z <? 0)) lo hi in
+  let* lo := Wide.shr_dn (Wide.mul_wide n ql) s in
+  let* hi := Wide.shr_up (Wide.mul_wide n qh) s in
+  let* (cl, ch) := Wide.signed (xorb neg_y (z <? 0)) lo hi in
   let* tl := checked_i 128 (al + bl) in
   let* tl := checked_i 128 (tl + cl) in
   let* th := checked_i 128 (ah + bh) in
@@ -6762,7 +7146,7 @@ Definition acc_exp (tl th : Z) : option (Z * Z * Z) :=
   let k := Z.shiftr (Z.shiftr tl 64 * INV_LN2) 101 in
   let km := Z.abs k in
   if 2 ^ 25 <=? km then None else
-  let* (cl, ch) := signed (k <? 0) (mul_dn km LN2 25) (mul_up km (LN2 + 1) 25) in
+  let* (cl, ch) := Wide.signed (k <? 0) (Wide.mul_dn km LN2 25) (Wide.mul_up km (LN2 + 1) 25) in
   let* wl := checked_i 128 (tl - ch) in
   let* wh := checked_i 128 (th - cl) in
   if (wl <? 0) || (2 ^ 103 <? wh) then None else
@@ -6770,10 +7154,10 @@ Definition acc_exp (tl th : Z) : option (Z * Z * Z) :=
   let ph := ph + 2 in
   let eh := exp_hi (Z.land (Z.shiftr k 6) 63) in
   let el := exp_lo (Z.land k 63) in
-  let sl := mul_dn eh el 127 in
-  let sh := mul_up (eh + 1) (el + 1) 127 in
-  let '(lo, _) := mul_wide sl pl in
-  let '(hi, rest) := mul_wide sh ph in
+  let sl := Wide.mul_dn eh el 127 in
+  let sh := Wide.mul_up (eh + 1) (el + 1) 127 in
+  let '(lo, _) := Wide.mul_wide sl pl in
+  let '(hi, rest) := Wide.mul_wide sh ph in
   Some (lo, hi + (if rest =? 0 then 0 else 1), Z.shiftr k 12 - 126).
 
 (** [pub(super) fn acc_pow(x: f64, y: f64) -> Option<(u128, u128, i64)>] *)

@@ -3,8 +3,10 @@
     [atan_dir] and [atan2_dir] of [DyadicAtan] in [Model.v] apply the
     rules of [DyAtanTiny.v] for tiny arguments and quotients, [pi_times]
     for atan at [|x| >= 2^54] ([atan_huge_post]) and for atan2 at
-    [x = ±0], and otherwise the driver [ziv] to the enclosures of
-    [ev_atan_correct] and [ev_atan2_correct].
+    [x = ±0], and otherwise the fast path, for atan the accurate stage
+    of [AccAtan.v] ([AccAtan.acc_atan_dir_correct]), and the driver
+    [ziv] where they decline, to the enclosures of [ev_atan_correct] and
+    [ev_atan2_correct].
     [atan_dir_post] and [atan2_dir_post] prove, for any driver [z] in
     place of [ziv] ([atan_dir_with z] and [atan2_dir_with z]) and any
     property [post] that holds of every correct rounding ([rounds_post]),
@@ -33,7 +35,7 @@ From Fushimi Require Import Model Mpfr Limbs Elementary LogReal AtanReal DyRound
   DyDriver DyGrow DyConst DyExpCore DyExpRules DyExp ExpReal DyHypRules DyLogRules DyLogCore
   DyLog DyLogHyp AtanSeries AtanIdent DyConstPi DyAtanTiny DyAtanCore MpfrRound FastAtan
   AtanPiConst.
-From Fushimi Require PiBounds PiTight.
+From Fushimi Require PiBounds PiTight AccAtan.
 
 Open Scope Z_scope.
 
@@ -399,6 +401,10 @@ destruct (lt (fabs x) DyadicExp.tiny_hyp) eqn:G; cbv iota in H.
 destruct (DyadicAtan.fast_atan_dir false x up) eqn:F; cbv iota in H.
 { injection H as <-. apply Hp.
   exact (fast_atan_dir_correct false x up _ Fx (fast_atan_dir_range x Fx G0 G) F). }
+unfold DyadicAtan.atan_slow_dir_with in H.
+destruct (DyadicAtan.acc_atan_dir x up) as [[w|]|] eqn:A in H; [| | discriminate H];
+  cbv beta iota in H.
+{ injection H as <-. apply Hp. exact (AccAtan.acc_atan_dir_correct x up w Fx A). }
 apply (Hz (DyadicAtan.ev_atan x) up 2%nat); [|exact H].
 intros n a Hn Ha. exact (ev_atan_correct x n a Hn Fx Ha).
 Qed.
@@ -423,7 +429,10 @@ intros x up v. unfold DyadicAtan.atan_dir, DyadicAtan.atan_dir_with.
 destruct (is_nan x); [exact (fun h => h)|].
 destruct (ge (fabs x) DyadicAtan.huge_atan); [apply pi_times_strict|].
 destruct (lt (fabs x) DyadicExp.tiny_hyp); [exact (fun h => h)|].
-destruct (DyadicAtan.fast_atan_dir false x up); [exact (fun h => h) | apply ziv_strict_ziv].
+destruct (DyadicAtan.fast_atan_dir false x up); [exact (fun h => h)|].
+unfold DyadicAtan.atan_slow_dir_with.
+destruct (DyadicAtan.acc_atan_dir x up) as [[w|]|]; cbv beta iota;
+  [exact (fun h => h) | apply ziv_strict_ziv | exact (fun h => h)].
 Qed.
 
 (** [pi_times_with ziv_strict (copysign 0.5 (±∞)) up] returns, and

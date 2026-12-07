@@ -312,7 +312,7 @@ rewrite (mul_dn_correct m DyadicPow.LN2 25), (mul_up_correct m (DyadicPow.LN2 + 
   by lia.
 set (cdn := (m * DyadicPow.LN2 / 2 ^ 25)%Z) in H.
 set (cup := ((m * (DyadicPow.LN2 + 1) + 2 ^ 25 - 1) / 2 ^ 25)%Z) in H.
-destruct (DyadicPow.signed (k <? 0)%Z cdn cup) as [[cl ch] |] eqn:Hs; [| discriminate H].
+destruct (Wide.signed (k <? 0)%Z cdn cup) as [[cl ch] |] eqn:Hs; [| discriminate H].
 destruct (checked_i 128 (tl - ch)) as [wl |] eqn:Hwl; [| discriminate H].
 destruct (checked_i 128 (th - cl)) as [wh |] eqn:Hwh; [| discriminate H].
 apply checked_i_eq in Hwl, Hwh.

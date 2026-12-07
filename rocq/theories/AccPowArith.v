@@ -1,11 +1,11 @@
-(** The integer operations of the accurate phase of x^y
-    ([src/dyadic/pow/acc.rs]): [DyadicPow.mul_wide] is the product of two
-    integers below 2^128 as its high and low 128 bits, [DyadicPow.mul_dn]
-    and [DyadicPow.mul_up] are that product divided by 2^s and rounded
-    down and up, [DyadicPow.shr_dn] and [DyadicPow.shr_up] give bounds
-    below and above the 256-bit number [hi 2^128 + lo] times 2^-s for any
-    [s], and [DyadicPow.signed] turns bounds on a magnitude into bounds on
-    a signed number. *)
+(** The integer operations of the accurate phases of x^y and of the
+    inverse trigonometric functions ([src/dyadic/wide.rs]):
+    [Wide.mul_wide] is the product of two integers below 2^128 as its
+    high and low 128 bits, [Wide.mul_dn] and [Wide.mul_up] are that
+    product divided by 2^s and rounded down and up, [Wide.shr_dn] and
+    [Wide.shr_up] give bounds below and above the 256-bit number
+    [hi 2^128 + lo] times 2^-s for any [s], and [Wide.signed] turns
+    bounds on a magnitude into bounds on a signed number. *)
 
 From Stdlib Require Import ZArith Reals Lra Lia.
 From Flocq Require Import Core.Core.
@@ -22,8 +22,8 @@ Proof.
   intros x s Hs. rewrite Z.sub_1_r, <- Z.ones_equiv. apply Z.land_ones. exact Hs.
 Qed.
 
-Local Lemma land_m64 : forall x, Z.land x DyadicPow.m64 = x mod 2 ^ 64.
-Proof. intros x. unfold DyadicPow.m64. apply land_pow2. lia. Qed.
+Local Lemma land_m64 : forall x, Z.land x Wide.m64 = x mod 2 ^ 64.
+Proof. intros x. unfold Wide.m64. apply land_pow2. lia. Qed.
 
 Local Lemma split_div : forall x d, 0 < d -> x = x / d * d + x mod d /\ 0 <= x mod d < d.
 Proof.
@@ -154,9 +154,9 @@ Qed.
 
 Lemma mul_wide_correct :
   forall a b, 0 <= a < 2 ^ 128 -> 0 <= b < 2 ^ 128 ->
-  DyadicPow.mul_wide a b = (a * b / 2 ^ 128, a * b mod 2 ^ 128).
+  Wide.mul_wide a b = (a * b / 2 ^ 128, a * b mod 2 ^ 128).
 Proof.
-  intros a b Ha Hb. unfold DyadicPow.mul_wide. cbv beta zeta.
+  intros a b Ha Hb. unfold Wide.mul_wide. cbv beta zeta.
   assert (P64 : 0 < 2 ^ 64) by lia.
   rewrite !land_m64, !Z.shiftr_div_pow2, Z.shiftl_mul_pow2, mul64_mod128 by lia.
   rewrite Limbs.lor_low by (lia || (apply Z.mod_pos_bound; lia)).
@@ -183,9 +183,9 @@ Qed.
 
 Lemma mul_dn_correct :
   forall a b s, 0 <= a < 2 ^ 128 -> 0 <= b < 2 ^ 128 -> 0 < s < 128 -> a * b < 2 ^ (128 + s) ->
-  DyadicPow.mul_dn a b s = a * b / 2 ^ s.
+  Wide.mul_dn a b s = a * b / 2 ^ s.
 Proof.
-  intros a b s Ha Hb Hs Hab. unfold DyadicPow.mul_dn. rewrite mul_wide_correct by assumption.
+  intros a b s Ha Hb Hs Hab. unfold Wide.mul_dn. rewrite mul_wide_correct by assumption.
   cbv beta iota.
   assert (P : 2 ^ (128 + s) = 2 ^ 128 * 2 ^ s) by (apply Z.pow_add_r; lia).
   assert (P2 : 0 < 2 ^ s) by (apply Z.pow_pos_nonneg; lia).
@@ -199,9 +199,9 @@ Qed.
 
 Lemma mul_up_correct :
   forall a b s, 0 <= a < 2 ^ 128 -> 0 <= b < 2 ^ 128 -> 0 < s < 128 -> a * b < 2 ^ (128 + s) ->
-  DyadicPow.mul_up a b s = (a * b + 2 ^ s - 1) / 2 ^ s.
+  Wide.mul_up a b s = (a * b + 2 ^ s - 1) / 2 ^ s.
 Proof.
-  intros a b s Ha Hb Hs Hab. unfold DyadicPow.mul_up. rewrite mul_wide_correct by assumption.
+  intros a b s Ha Hb Hs Hab. unfold Wide.mul_up. rewrite mul_wide_correct by assumption.
   cbv beta iota.
   assert (P : 2 ^ (128 + s) = 2 ^ 128 * 2 ^ s) by (apply Z.pow_add_r; lia).
   assert (P2 : 0 < 2 ^ s) by (apply Z.pow_pos_nonneg; lia).
@@ -218,10 +218,10 @@ Qed.
 
 Lemma shr_dn_correct :
   forall hi lo s q, 0 <= hi < 2 ^ 128 -> 0 <= lo < 2 ^ 128 ->
-  DyadicPow.shr_dn (hi, lo) s = Some q ->
+  Wide.shr_dn (hi, lo) s = Some q ->
   0 <= q /\ (IZR q * bpow radix2 s <= IZR (hi * 2 ^ 128 + lo))%R.
 Proof.
-  intros hi lo s q Hh Hl. unfold DyadicPow.shr_dn. cbv beta iota.
+  intros hi lo s q Hh Hl. unfold Wide.shr_dn. cbv beta iota.
   destruct (Z.leb_spec 256 s) as [S1 | S1]; cbn [negb andb].
   { (* [q = 0]. *)
     intros H. apply some_eq in H. subst q. split; [lia |]. apply le_pos; lia. }
@@ -269,10 +269,10 @@ Qed.
 
 Lemma shr_up_correct :
   forall hi lo s q, 0 <= hi < 2 ^ 128 -> 0 <= lo < 2 ^ 128 ->
-  DyadicPow.shr_up (hi, lo) s = Some q ->
+  Wide.shr_up (hi, lo) s = Some q ->
   0 <= q /\ (IZR (hi * 2 ^ 128 + lo) <= IZR q * bpow radix2 s)%R.
 Proof.
-  intros hi lo s q Hh Hl. unfold DyadicPow.shr_up, DyadicPow.shr_dn. cbv beta iota zeta.
+  intros hi lo s q Hh Hl. unfold Wide.shr_up, Wide.shr_dn. cbv beta iota zeta.
   destruct (Z.leb_spec 256 s) as [S1 | S1]; cbn [negb orb].
   { (* [q] is 0 or 1, and [hi 2^128 + lo < 2^256 <= 2^s]. *)
     intros H. apply checked_u_inv in H. destruct H as [-> Hq]. split; [exact Hq |].
@@ -337,11 +337,11 @@ Proof.
 Qed.
 
 Lemma signed_correct :
-  forall neg lo hi l h, DyadicPow.signed neg lo hi = Some (l, h) ->
+  forall neg lo hi l h, Wide.signed neg lo hi = Some (l, h) ->
   - 2 ^ 127 <= lo < 2 ^ 127 /\ - 2 ^ 127 <= hi < 2 ^ 127 /\
   (if neg then l = - hi /\ h = - lo else l = lo /\ h = hi).
 Proof.
-  intros neg lo hi l h. unfold DyadicPow.signed.
+  intros neg lo hi l h. unfold Wide.signed.
   destruct (checked_i 128 lo) as [lo' |] eqn:L; cbv beta iota; [| intros H; discriminate H].
   destruct (checked_i 128 hi) as [hi' |] eqn:K; cbv beta iota; [| intros H; discriminate H].
   intros H. apply checked_i_inv in L, K. destruct L as [-> L]. destruct K as [-> K].

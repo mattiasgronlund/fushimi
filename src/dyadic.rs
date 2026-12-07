@@ -62,7 +62,9 @@
 // `src/dyadic/atan.rs`, the trigonometric functions in `src/dyadic/trig.rs`, the powers
 // x^y and x^n in `src/dyadic/pow.rs`, and the cube root and `hypot` in `src/dyadic/root.rs`,
 // which have their own headers. The rounding tests of the fast paths in double-double that
-// some of them try before `ziv` and `ziv_near` are in `src/dyadic/fast.rs`.
+// some of them try before `ziv` and `ziv_near` are in `src/dyadic/fast.rs`, and the integer
+// operations of the accurate stages that some try after those fast paths in
+// `src/dyadic/wide.rs`.
 
 use crate::{limbs, simd::round_up_exact};
 use std::cmp::Ordering;
@@ -79,6 +81,7 @@ mod root;
 #[cfg(test)]
 mod tests;
 mod trig;
+mod wide;
 
 // The functions that `src/mpfr_calls/kernel.rs` and `src/cr.rs` call.
 pub(crate) use self::{
