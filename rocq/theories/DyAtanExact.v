@@ -10,8 +10,9 @@
     [(x^2 - y^2) / (x^2 + y^2)] for [atan2(y, x)] ([Ratan2_polar]), and
     [cos s = x] for [acos x]: all rationals, so [s = 0]
     ([cos_irrational]). That is [x = ±0] for [atan] and [asin], which
-    return [x], [x = 1] for [acos], where [ev_acos] encloses 0 by the
-    point 0 ([ev_acos_one]) and [acos] returns [zero], the [f64] [+0], and
+    return [x], [x = 1] for [acos], where the fast path and the accurate
+    stage decline, [ev_acos] encloses 0 by the point 0 ([ev_acos_one]) and
+    [acos] returns [zero], the [f64] [+0], and
     [y = ±0] with [x > 0] for [atan2], which returns [y]. *)
 
 From Stdlib Require Import ZArith Reals Lra Lia List.
@@ -131,15 +132,20 @@ assert (Xo : x = DyadicExp.one).
 { apply B2R_inj; [exact Sx | vm_compute; reflexivity |]. rewrite X1, (proj2 one_B2R). reflexivity. }
 subst x.
 destruct Hz as [Hz | ->]; [contradiction |].
-(* [|1| > 1] is false, so [acos] is the driver on [ev_acos 1], which
-   encloses 0 by the point 0 at every level ([ev_acos_one]). *)
+(* [|1| > 1] is false, the fast path declines, and so does the
+   accurate stage, whose domain [|x| < 1] leaves out 1, so [acos] is the
+   driver on [ev_acos 1], which encloses 0 by the point 0 at every level
+   ([ev_acos_one]). *)
 unfold DyadicAtan.acos_dir_with.
 replace (is_nan DyadicExp.one) with false by (vm_compute; reflexivity).
 replace (gt (fabs DyadicExp.one) DyadicExp.one) with false by (vm_compute; reflexivity).
 cbv iota.
 replace (DyadicAtan.fast_acos_dir false DyadicExp.one up) with (@None f64)
   by (destruct up; vm_compute; reflexivity).
-cbv iota.
+cbv iota. unfold DyadicAtan.acos_slow_dir_with.
+replace (DyadicAtan.acc_acos_dir DyadicExp.one up) with (Some (@None f64))
+  by (destruct up; vm_compute; reflexivity).
+cbv beta iota.
 (* [acos] starts the driver at 1 there ([acos_start]). *)
 replace (DyadicAtan.acos_start DyadicExp.one) with 1%nat by (vm_compute; reflexivity).
 apply Hz0; [lia | exact ev_acos_one].

@@ -4,8 +4,8 @@
     return, where they return, their function at finite arguments of its
     domain rounded to nearest as [near_round] says: the loop by
     [ziv_near_strict_correct] and the enclosures of [DyAtan.v] and
-    [DyAsin.v], the accurate stage of [atan] and [asin] before it by
-    [AccAtan.v] and [AccAtanAsin.v], the fast path
+    [DyAsin.v], the accurate stage of [atan], [asin] and [acos] before it
+    by [AccAtan.v], [AccAtanAsin.v] and [AccAtanAcos.v], the fast path
     by [FastAtan.v] and [FastAsin.v], and the rules before them by the
     cells of [NearCells.v], the bounds of [DyAtanTiny.v] and of π, and,
     for the quotients of [atan2_near_with] midway between two [f64]s
@@ -19,7 +19,7 @@ From Fushimi Require Import Model Mpfr Limbs Elementary LogReal AtanReal DyRound
   DyDriver DyGrow DyConst DyExpCore DyExpRules DyExp ExpReal DyHyp DyHypRules DyLogRules
   DyLogCore DyLog DyLogHyp AtanSeries AtanIdent DyConstPi DyAtanTiny DyAtanCore DyAtan DyAsin
   MpfrRound NearF64 NearCells DyDriverNear DyAtanMidQ FastAtan FastAsin AtanPiConst.
-From Fushimi Require PiBounds PiTight AccAtan AccAtanAsin.
+From Fushimi Require PiBounds PiTight AccAtan AccAtanAsin AccAtanAcos.
 
 Open Scope Z_scope.
 
@@ -222,7 +222,8 @@ Qed.
     guarded branch is the same value on both sides, or
     [pi_times_near_with] with the two drivers ([pi_times_near_strict]).
     The last arm is the loop, or the accurate stage and then the loop
-    where it declines (with [atan_slow_near_with] unfolded), split at the stage's result: its
+    where it declines (with [atan_slow_near_with] and
+    [acos_slow_near_with] unfolded), split at the stage's result: its
     value, the loop, or [None] on both sides. *)
 Local Ltac near_strict :=
   repeat match goal with
@@ -296,7 +297,9 @@ apply (ziv_near_strict_correct (DyadicAtan.ev_asin x) 2%nat); [|exact H].
 intros n a Hn Ha. exact (ev_asin_correct x n a Hn Fx Dx Ha).
 Qed.
 
-(** [|x| > 1.0] is false on [acos_dom]; then the loop. *)
+(** [|x| > 1.0] is false on [acos_dom]; then the fast path, the accurate
+    stage ([AccAtanAcos.acc_acos_near_correct]), and the loop where they
+    decline. *)
 Theorem acos_near_correct :
   forall x v,
   is_finite x = true -> acos_dom (B2R x) -> DyadicAtan.acos_near_with ziv_near_strict x = Some v ->
@@ -312,6 +315,10 @@ destruct (gt (fabs x) DyadicExp.one) eqn:G1; cbv iota in H.
   rewrite dexp_one_R in G1'. lra. }
 destruct (DyadicAtan.fast_acos_near false x) eqn:F; cbv iota in H.
 { injection H as <-. exact (fast_acos_near_correct false x _ Fx (fast_acos_range x Fx G1) F). }
+unfold DyadicAtan.acos_slow_near_with in H.
+destruct (DyadicAtan.acc_acos_near x) as [[w|]|] eqn:A in H; [| | discriminate H];
+  cbv beta iota in H.
+{ injection H as <-. exact (AccAtanAcos.acc_acos_near_correct x w Fx A). }
 apply (ziv_near_strict_correct (DyadicAtan.ev_acos x) (DyadicAtan.acos_start x)); [|exact H].
 intros n a Hn Ha. exact (ev_acos_correct x n a Hn Fx Dx Ha).
 Qed.
@@ -426,7 +433,11 @@ Proof. intros x v. unfold DyadicAtan.asin_near, DyadicAtan.asin_near_with. near_
 
 Theorem acos_near_strict :
   forall x v, DyadicAtan.acos_near_with ziv_near_strict x = Some v -> DyadicAtan.acos_near x = Some v.
-Proof. intros x v. unfold DyadicAtan.acos_near, DyadicAtan.acos_near_with. near_strict. Qed.
+Proof.
+intros x v.
+unfold DyadicAtan.acos_near, DyadicAtan.acos_near_with, DyadicAtan.acos_slow_near_with.
+near_strict.
+Qed.
 
 Theorem atan2_near_strict :
   forall y x v,

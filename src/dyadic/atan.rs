@@ -36,11 +36,12 @@
 // which `Encl::div` takes 2 quotients of bounds rather than 8.
 //
 // `rocq/theories/Model.v` transcribes each function of this file except the tests, so it has
-// to be updated along with them. The drivers of atan and asin try the accurate stage of
+// to be updated along with them. The drivers of atan, asin and acos try the accurate stage of
 // `src/dyadic/atan/acc.rs` (`acc_atan_dir`, `acc_atan_near` and the others) after the fast
-// path and before `ziv` and `ziv_near`: atan in its slow branches `atan_slow_dir` and
-// `atan_slow_near`, which `Model.v` transcribes as `DyadicAtan.atan_slow_dir_with` and
-// `atan_slow_near_with`, each with the `ziv` or `ziv_near` that the transcriptions of the
+// path and before `ziv` and `ziv_near`: atan and acos in their slow branches `atan_slow_dir`,
+// `atan_slow_near`, `acos_slow_dir` and `acos_slow_near`, which `Model.v` transcribes as
+// `DyadicAtan.atan_slow_dir_with`, `atan_slow_near_with`, `acos_slow_dir_with` and
+// `acos_slow_near_with`, each with the `ziv` or `ziv_near` that the transcriptions of the
 // drivers take as a parameter, and asin inline, in `asin_dir_with` and `asin_near_with`.
 // `rocq/theories/DyAtan.v` and `rocq/theories/DyAsin.v` prove that each of the four functions,
 // at finite arguments in its domain (y != 0 or x > 0 for atan2), returns, wherever it returns,
@@ -66,9 +67,10 @@
 // `rocq/theories/MidQuot.v` for its quotient, `rocq/theories/MidRound.v` for its rounding
 // toward zero and `rocq/theories/NearAtanMid.v` for atan at the midway quotients.
 // `DyAtan.v`, `DyAsin.v` and `DyAtanNear.v` take the arm of the accurate stage from
-// `rocq/theories/AccAtan.v` and `rocq/theories/AccAtanAsin.v` (`acc_atan_dir_correct`,
-// `acc_atan_near_correct` and the same of asin), so that their theorems hold where the stage
-// returns too; the header of `src/dyadic/atan/acc.rs` names the files that these build on.
+// `rocq/theories/AccAtan.v`, `rocq/theories/AccAtanAsin.v` and `rocq/theories/AccAtanAcos.v`
+// (`acc_atan_dir_correct`, `acc_atan_near_correct` and the same of asin and acos), so that
+// their theorems hold where the stage returns too; the header of `src/dyadic/atan/acc.rs`
+// names the files that these build on.
 // `rocq/theories/DyAtanExact.v` proves that each of the four functions returns its result, in
 // both directions, at every finite argument in its domain at which it is an `f64`. These are
 // ±0 for atan and asin, y = ±0 with x > 0 for atan2, and 1 for acos: at a result r that is an
@@ -96,7 +98,7 @@
 // `ziv_near`, and on `rocq/theories/DyAtanEnclSome.v` for `series`, `atan_series` and
 // `atan_encl`, which also shows that `terms` divides by a positive `e`. For the accurate stage,
 // `DyAtanSome.v` builds on `acc_atan_dir_some` and `acc_atan_near_some` of `AccAtan.v`, and
-// `DyAsinSome.v` on the same of asin of `AccAtanAsin.v`.
+// `DyAsinSome.v` on the same of asin and acos of `AccAtanAsin.v` and `AccAtanAcos.v`.
 // `rocq/theories/FastAtanIndex.v` and `rocq/theories/FastAsinIndex.v` prove that the indices of
 // `ATAN_TABLE` and `ASIN_TABLE` are in bounds where `fast_atan_core` and `fast_atan1` are given
 // a `th` in [2^-61, 129/128] and `fast_asin_poly` a `t` in [2^-27, 1). That the fast path gives
@@ -115,13 +117,13 @@
 // identities, a part of them in plain `f64`. That of asin and acos is stage 0 (`fast_asin_pos0`
 // and `fast_acos_val0`), which computes them from `fast_asin_poly`, without atan, and with no
 // division but that of `stage0_sqrt` above 1/2.
-// Where the second stage's test fails too, or the fast path declines the argument, atan and
-// asin try the accurate stage of `src/dyadic/atan/acc.rs`, whose header says what it computes,
-// and call `ziv` or `ziv_near` where it declines too, and acos and atan2 call them at once.
+// Where the second stage's test fails too, or the fast path declines the argument, atan, asin
+// and acos try the accurate stage of `src/dyadic/atan/acc.rs`, whose header says what it
+// computes, and call `ziv` or `ziv_near` where it declines too, and atan2 calls them at once.
 // Those of atan, asin and acos start at 2 limbs, as a test at 1 limb almost never passes after
-// a failed test of the second stage, but at 1 limb for acos at 1, which the fast path declines
-// as its result is exact, and those of atan2 start at 1 limb (the comment above
-// `acos_start`).
+// a failed test of the second stage, but at 1 limb for acos at 1, which the fast path and the
+// accurate stage decline as its result is exact, and those of atan2 start at 1 limb (the
+// comment above `acos_start`).
 // The core of the second stage (`fast_atan_core`) takes atan t, for a double-double
 // t = th + tl in [2^-61, 129/128], as atan c + atan u for c = i / 64,
 // with i the integer nearest 64 th, and u = (t - c) / (1 + t c), with atan c in double-double
@@ -192,7 +194,7 @@ use super::{
     ziv, ziv_near, Dyadic, Encl, Eval,
 };
 use crate::simd::two_prod_err;
-use acc::{acc_asin_dir, acc_asin_near, acc_atan_dir, acc_atan_near};
+use acc::{acc_acos_dir, acc_acos_near, acc_asin_dir, acc_asin_near, acc_atan_dir, acc_atan_near};
 use asin_table::ASIN_TABLE;
 use tables::ATAN_TABLE;
 
@@ -1274,11 +1276,11 @@ thread_local! {
     static STAGE0: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
     // Whether the first stages of atan and atan2 are enabled on this thread.
     static STAGE1: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
-    // Whether the accurate stage of atan and asin is enabled on this thread.
+    // Whether the accurate stage of atan, asin and acos is enabled on this thread.
     static ACC: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
-/// Enables or disables the accurate stage of atan and asin (`src/dyadic/atan/acc.rs`) on
+/// Enables or disables the accurate stage of atan, asin and acos (`src/dyadic/atan/acc.rs`) on
 /// this thread. Disabled, `acc_atan_dir` and the others return `None`, so that every call that
 /// the fast path leaves reaches `ziv` or `ziv_near`, as it also does where the fast path is
 /// disabled (`set_fast_path`). Only the tests that compare with MPFR call it, so it exists only
@@ -1860,6 +1862,19 @@ fn acos_dir_with<const FMA: bool, const UP: bool>(x: f64) -> f64 {
     } else if let Some(r) = fast_acos_dir::<FMA>(x, UP) {
         r
     } else {
+        acos_slow_dir::<UP>(x)
+    }
+}
+
+// The slow branch of `acos_dir`: the accurate stage, and `ziv` where it declines. Out of line
+// as `atan_slow_dir` says: with the call of the stage in the driver, the fast paths of
+// `acos_dir` and `acos_near` took 2 more instructions per call built for x86-64, in their
+// copies with and without an FMA (cachegrind chase=no, 2026-12-07).
+#[inline(never)]
+fn acos_slow_dir<const UP: bool>(x: f64) -> f64 {
+    if let Some(r) = acc_acos_dir(x, UP) {
+        r
+    } else {
         ziv(&Acos(x), UP, acos_start(x))
     }
 }
@@ -1877,6 +1892,16 @@ fn acos_near_with<const FMA: bool>(x: f64) -> f64 {
     } else if x.abs() > 1.0 {
         f64::NAN
     } else if let Some(r) = fast_acos_near::<FMA>(x) {
+        r
+    } else {
+        acos_slow_near(x)
+    }
+}
+
+// The slow branch of `acos_near`, out of line as `acos_slow_dir` says.
+#[inline(never)]
+fn acos_slow_near(x: f64) -> f64 {
+    if let Some(r) = acc_acos_near(x) {
         r
     } else {
         ziv_near(&Acos(x), acos_start(x))

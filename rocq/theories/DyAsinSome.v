@@ -4,9 +4,10 @@
     [acos_near] of [DyadicAtan] in [Model.v] return [Some] at every
     argument ([asin_dir_some], [asin_near_some], [acos_dir_some] and
     [acos_near_some]). Their rules return [Some], the fast path declines
-    with [None], the accurate stage of asin returns at every finite [x]
-    ([AccAtanAsin.acc_asin_dir_some] and its form rounded to nearest),
-    and [ziv] and [ziv_near], where it declines, return ([ziv_some] and
+    with [None], the accurate stage returns at every finite [x]
+    ([AccAtanAsin.acc_asin_dir_some], [AccAtanAcos.acc_acos_dir_some] and
+    their forms rounded to nearest), and [ziv] and [ziv_near], where it
+    declines, return ([ziv_some] and
     [ziv_near_some] of [DyNoPanic.v]), as [ev_asin] and [ev_acos] at a
     finite [x] with [|x| <= 1], the only arguments at which the drivers
     call them, return a valid enclosure at every level ([ev_asin_some]
@@ -24,7 +25,7 @@ From Fushimi Require Import Model Mpfr Limbs Elementary LogReal AtanReal DyRound
   DyLogCore DyLog DyLogHyp AtanSeries AtanIdent DyConstPi DyAtanTiny DyAtanCore DyAtan DyAsin
   DyConvNear DyNoPanic DyAtanEnclSome.
 (* [FastAsin] for [fast_acos_range]. *)
-From Fushimi Require FastAsin AccAtanAsin.
+From Fushimi Require FastAsin AccAtanAsin AccAtanAcos.
 
 Open Scope Z_scope.
 
@@ -219,7 +220,11 @@ destruct (is_nan x) eqn:N; [eexists; reflexivity|].
 destruct (gt (fabs x) DyadicExp.one) eqn:G1; [eexists; reflexivity|].
 destruct (as_dom x N G1) as (Fx & Dx).
 destruct (DyadicAtan.fast_acos_dir false x up); [eexists; reflexivity|].
-apply ziv_some. intros n Hn. exact (ev_acos_some x n Hn Fx Dx).
+unfold DyadicAtan.acos_slow_dir_with.
+destruct (DyadicAtan.acc_acos_dir x up) as [[w|]|] eqn:A; cbv beta iota.
+- eexists; reflexivity.
+- apply ziv_some. intros n Hn. exact (ev_acos_some x n Hn Fx Dx).
+- exfalso. exact (AccAtanAcos.acc_acos_dir_some x up Fx A).
 Qed.
 
 Theorem acos_near_some : forall x, exists v, DyadicAtan.acos_near x = Some v.
@@ -229,5 +234,9 @@ destruct (is_nan x) eqn:N; [eexists; reflexivity|].
 destruct (gt (fabs x) DyadicExp.one) eqn:G1; [eexists; reflexivity|].
 destruct (as_dom x N G1) as (Fx & Dx).
 destruct (DyadicAtan.fast_acos_near false x); [eexists; reflexivity|].
-apply ziv_near_some. intros n Hn. exact (ev_acos_some x n Hn Fx Dx).
+unfold DyadicAtan.acos_slow_near_with.
+destruct (DyadicAtan.acc_acos_near x) as [[w|]|] eqn:A; cbv beta iota.
+- eexists; reflexivity.
+- apply ziv_near_some. intros n Hn. exact (ev_acos_some x n Hn Fx Dx).
+- exfalso. exact (AccAtanAcos.acc_acos_near_some x Fx A).
 Qed.

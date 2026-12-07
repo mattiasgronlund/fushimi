@@ -2605,7 +2605,7 @@ mod mpfr {
     // tests, and gives MPFR's roundings there (`check2`).
     #[test]
     fn atan2_hard_cases_start() {
-        // With the accurate stage of atan and asin off, as in `hard_cases_start_at_2`:
+        // With the accurate stage of atan, asin and acos off, as in `hard_cases_start_at_2`:
         // atan2 has none.
         set_inv_trig_acc(false);
         for (y, x, near, want) in ATAN2_START_CASES {
@@ -2635,6 +2635,8 @@ mod mpfr {
     // settles it at that level in all three roundings.
     #[test]
     fn acos_one_starts_at_1() {
+        // With the accurate stage off, as in `hard_cases_start_at_2`: it declines at x = 1.
+        set_inv_trig_acc(false);
         for up in [Some(false), Some(true), None] {
             let (r, level) = with_level(ACOS, 1.0, up);
             assert!(
@@ -3386,8 +3388,8 @@ mod mpfr {
         );
         s += &format!(
             "/// floor(atan(i / 64) 2^190) for i from 0 to {}, the table of the accurate stage \
-             of atan and\n\
-             /// asin in `src/dyadic/atan/acc.rs`, each as its three 64-bit limbs from the \
+             of atan, asin\n\
+             /// and acos in `src/dyadic/atan/acc.rs`, each as its three 64-bit limbs from the \
              lowest:\n\
              /// atan(i / 64) is in [T, T + 1] at 2^-190 for the entry T. \
              `ModelAccAtanTable.v` transcribes\n\
@@ -3462,7 +3464,7 @@ mod mpfr {
     }
 
     // The functions of `FUNCTIONS` that have an accurate stage (`src/dyadic/atan/acc.rs`).
-    const ACC_FUNCTIONS: [usize; 2] = [ATAN, ASIN];
+    const ACC_FUNCTIONS: [usize; 3] = [ATAN, ASIN, ACOS];
 
     // The bounds of the accurate stage of the function `i` at x, at 2^-190 on |f(x)|, and
     // whether f(x) < 0, or `None` where it declines.
@@ -3472,6 +3474,7 @@ mod mpfr {
         match i {
             ATAN => acc::acc_atan(x),
             ASIN => acc::acc_asin(x),
+            ACOS => acc::acc_acos(x).map(|(rl, rh)| (rl, rh, false)),
             _ => unreachable!(),
         }
     }
@@ -3490,6 +3493,11 @@ mod mpfr {
                 acc_asin_dir(x, true),
                 acc_asin_near(x),
             ],
+            ACOS => [
+                acc_acos_dir(x, false),
+                acc_acos_dir(x, true),
+                acc_acos_near(x),
+            ],
             _ => unreachable!(),
         }
     }
@@ -3500,7 +3508,8 @@ mod mpfr {
         let t = x.abs();
         match i {
             ATAN => (TINY_ASIN..HUGE_ATAN).contains(&t),
-            _ => (TINY_ASIN..1.0).contains(&t),
+            ASIN => (TINY_ASIN..1.0).contains(&t),
+            _ => (pow2(-74)..1.0).contains(&t),
         }
     }
 
@@ -3532,7 +3541,7 @@ mod mpfr {
         let (vl, vh) = mpfr_value(i, x);
         let (vl, vh) = if neg { (-vh, -vl) } else { (vl, vh) };
         assert!(
-            neg == (x < 0.0) && fl <= vl && vh <= fh,
+            neg == (x < 0.0 && i != ACOS) && fl <= vl && vh <= fh,
             "{what}: [{fl}, {fh}] does not hold |f(x)| in [{vl}, {vh}]"
         );
         let want = [MPFR[i].0(x), MPFR[i].1(x), MPFR_NEAR[i](x)];
@@ -3598,7 +3607,8 @@ mod mpfr {
                     (ATAN, _) => random_sign(&mut rng) * log_uniform(&mut rng, -27, 53),
                     (_, 0) => u,
                     // Down to the smallest magnitude of the domain of the stage.
-                    (_, 1) => random_sign(&mut rng) * log_uniform(&mut rng, -27, -1),
+                    (ASIN, 1) => random_sign(&mut rng) * log_uniform(&mut rng, -27, -1),
+                    (_, 1) => random_sign(&mut rng) * log_uniform(&mut rng, -74, -1),
                     _ => random_sign(&mut rng) * (1.0 - log_uniform(&mut rng, -53, -2)),
                 };
                 args.push(x);
@@ -3667,7 +3677,7 @@ mod mpfr {
     // (function, rounding, n, left): of the arguments in `src/cr/tests/mpfr/hard_cases.wc`, the
     // n that reach the accurate stage, and those at which it declines, so that `ziv` or
     // `ziv_near` computes f(x), with and without an FMA. It settles the others.
-    const ACC_PINS: [(usize, usize, usize, &[f64]); 6] = [
+    const ACC_PINS: [(usize, usize, usize, &[f64]); 9] = [
         (ATAN, 0, 14, &[]),
         // h=126.
         (ATAN, 1, 14, &[8.940696716310023e-7]),
@@ -3676,6 +3686,9 @@ mod mpfr {
         (ASIN, 0, 36, &[1.7881393432608611e-6]),
         (ASIN, 1, 36, &[1.7881393432608611e-6]),
         (ASIN, 2, 20, &[]),
+        (ACOS, 0, 21, &[]),
+        (ACOS, 1, 21, &[]),
+        (ACOS, 2, 24, &[]),
     ];
 
     // Of the hard cases, as many reach the accurate stage as `ACC_PINS` says, and the stage

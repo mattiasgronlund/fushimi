@@ -1,5 +1,5 @@
-(** The 256-bit integer operations of the accurate stage of atan and
-    asin ([src/dyadic/atan/acc.rs], [DyadicAtan] of [Model.v]). A
+(** The 256-bit integer operations of the accurate stage of atan, asin
+    and acos ([src/dyadic/atan/acc.rs], [DyadicAtan] of [Model.v]). A
     [DyadicAtan.Pair] [(hi, lo)] stands for the integer hi 2^128 + lo
     ([pv]), and its halves are [u128]s ([pair_ok]).
 

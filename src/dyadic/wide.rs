@@ -1,7 +1,7 @@
 // Operations on unsigned integers of 128 bits and their products of 256 bits, as pairs (hi, lo)
 // of `u128`s for hi 2^128 + lo, rounded down or up where they drop bits: the arithmetic of the
-// accurate phase of x^y in `src/dyadic/pow/acc.rs` and of the accurate stage of atan and
-// asin in `src/dyadic/atan/acc.rs`, which compute lower and upper bounds in integers at fixed
+// accurate phase of x^y in `src/dyadic/pow/acc.rs` and of the accurate stage of atan, asin and
+// acos in `src/dyadic/atan/acc.rs`, which compute lower and upper bounds in integers at fixed
 // powers of 2.
 //
 // `rocq/theories/Model.v` transcribes each constant and function of this file in its module

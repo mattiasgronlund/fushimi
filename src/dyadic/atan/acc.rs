@@ -1,5 +1,5 @@
-// The accurate stage of atan and asin, which their drivers in `src/dyadic/atan.rs` try after
-// the fast path and before `ziv` and `ziv_near`: bounds on f(x) about 2^-124 of its value
+// The accurate stage of atan, asin and acos, which their drivers in `src/dyadic/atan.rs` try
+// after the fast path and before `ziv` and `ziv_near`: bounds on f(x) about 2^-124 of its value
 // apart, computed in integers, and the rounding of f(x) where both bounds round to the same
 // `f64`. As in the accurate phase of x^y (`src/dyadic/pow/acc.rs`), every step computes a lower
 // and an upper bound, rounding each down and each up, so that the bounds hold by monotonicity
@@ -8,24 +8,26 @@
 // prove. The test `acc_bounds_hold` of `src/dyadic/atan/tests.rs` checks that the bounds are
 // at most 2^-121 of f(x) apart at its random arguments and at the hard cases of
 // `src/cr/tests/mpfr/hard_cases.wc`, but no proof bounds the width. Of those hard cases, the
-// stage settles all but three of the 129 at which the fast path fails, in the three roundings
-// of atan and asin: 8.940696716310023e-7 for atan toward +∞, and 1.7881393432608611e-6 for
-// asin toward -∞ and +∞, whose results are within about 2^-126 of an `f64` or a midpoint, go
-// on to `ziv` (`ACC_PINS`, which the test `acc_settle_pins` checks, with and without an FMA).
+// stage settles all but three of the 195 at which the fast path fails, in the three roundings
+// of atan, asin and acos: 8.940696716310023e-7 for atan toward +∞, and 1.7881393432608611e-6
+// for asin toward -∞ and +∞, whose results are within about 2^-126 of an `f64` or a midpoint,
+// go on to `ziv` (`ACC_PINS`, which the test `acc_settle_pins` checks, with and without an
+// FMA).
 //
 // In a crate that links `cr`, built for haswell, on CORE-MATH's hard cases that the tests use,
 // the stage took the calls of atan from 2,140.11 to 449.27 instructions per call to nearest,
-// and from 2,305.09 and 2,305.22 to 646.12 and 726.45 toward -∞ and +∞, and those of asin from
-// 5,268.68 to 1,086.70, and from 12,368.26 to 2,075.39 and 2,074.38, or 68.5 to 83.2 % fewer,
-// with every other set of arguments of the four functions at most 0.02 more per call, built
-// for haswell and for x86-64, with and without an FMA (cachegrind chase=no, 2026-12-07,
-// against 98ae70b6, where `ziv` settled these calls at 2 limbs). The code of that crate grew
-// by 37,560 bytes of `.text` and 1,784 of `.rodata`, 1,560 of them the table `ACC_ATAN`, of 65
-// entries of 24 bytes.
+// and from 2,305.09 and 2,305.22 to 646.12 and 726.45 toward -∞ and +∞, those of asin from
+// 5,268.68 to 1,086.70, and from 12,368.26 to 2,075.39 and 2,074.38, and those of acos from
+// 10,446.08 to 1,717.37, and from 7,601.08 and 7,601.67 to 1,434.81 and 1,434.62, or 68.5 to
+// 83.6 % fewer, with every other set of arguments of the four functions at most 0.02 more per
+// call, built for haswell and for x86-64, with and without an FMA (cachegrind chase=no,
+// 2026-12-07, against 98ae70b6, where `ziv` settled these calls at 2 limbs). The code of that
+// crate grew by 76,456 bytes of `.text` and 1,784 of `.rodata`, 1,560 of them the table
+// `ACC_ATAN`, of 65 entries of 24 bytes.
 //
 // Each function is K π/2 ± atan(n / d) up to its sign, for n, d >= 0 that its front end gives
-// (`acc_atan` and `acc_asin`): n / d = t or 1 / t with t = |x| for atan, and t / r or r / t
-// with r = √(1 - t^2), bounded by `sqrt1m`, for asin. With c = i / 64 for an
+// (`acc_atan`, `acc_asin` and `acc_acos`): n / d = t or 1 / t with t = |x| for atan, and t / r
+// or r / t with r = √(1 - t^2), bounded by `sqrt1m`, for asin and acos. With c = i / 64 for an
 // i from 0 to 64 near 64 n / d,
 //   atan(n / d) = atan(c) + atan(u), u = (n - c d) / (d + c n) = (64 n - i d) / (64 d + i n),
 // as `atan_sub_table` of `rocq/theories/FastAtanIdent.v` states, with atan(i / 64) from the
@@ -56,8 +58,9 @@
 // bounds of `acc_atan_bounds` bound atan x, `acc_atan_dir_correct` and `acc_atan_near_correct`,
 // that a result of `acc_atan_dir` or `acc_atan_near` is atan x rounded, and `acc_atan_dir_some`
 // and `acc_atan_near_some`, that the models of both return at every finite x.
-// `rocq/theories/AccAtanAsin.v` proves the same five of asin. These files build on
-// `rocq/theories/AccPowArith.v` for the operations of `src/dyadic/wide.rs`.
+// `rocq/theories/AccAtanAsin.v` and `rocq/theories/AccAtanAcos.v` prove the same five of asin
+// and acos. These files build on `rocq/theories/AccPowArith.v` for the operations of
+// `src/dyadic/wide.rs`.
 
 use super::super::wide::{mul_dn, mul_up, mul_wide, shr_dn, shr_up};
 use super::super::{round, Dyadic};
@@ -93,6 +96,12 @@ const ACC_C: [u128; 9] = {
 // (`DyadicAtan.V_MAX`) for the proofs of `rocq/theories/AccAtanPoly.v` (`atan_small_correct`)
 // and `rocq/theories/AccAtanAngle.v`.
 const V_MAX: u128 = (1 << 113) + (1 << 94);
+
+// 2^-74: the smallest |x| that the stage of acos takes. For a t = m 2^-k from it up, with
+// 2^52 <= m < 2^53, k <= 126, so that W = 2^(2k) - m^2 in `sqrt1m` is below 2^252.
+// `rocq/theories/Model.v` transcribes it (`DyadicAtan.tiny_acos`) for the proofs of
+// `rocq/theories/AccAtanAcos.v`.
+const TINY_ACOS: f64 = 1.0 / 18_889_465_931_478_580_854_784.0;
 
 // a + b, for pairs whose sum is below 2^256. `rocq/theories/Model.v` transcribes it
 // (`DyadicAtan.add_pair`) for the proofs of `rocq/theories/AccAtanArith.v`.
@@ -667,4 +676,66 @@ pub(super) fn acc_asin_dir(x: f64, up: bool) -> Option<f64> {
 #[inline(never)]
 pub(super) fn acc_asin_near(x: f64) -> Option<f64> {
     round_near(acc_asin_bounds(x))
+}
+
+// Bounds at 2^-190 on acos x, for 2^-74 <= |x| < 1, and `None` outside that range or where the
+// stage declines. With t = |x| and r as in `acc_asin`, and 181/256 (`ASIN_S`) where the
+// quotient turns over, as in the fast path: for x >= 0, acos x = atan(r / x) from 181/256 up
+// and π/2 - atan(x / r) below; for x < 0, acos x = π/2 + atan(t / r) for t below 181/256 and
+// π - atan(r / t) from it up. Below 2^-27 too, where the driver of asin settles asin x itself
+// before the stage: `sqrt1m` takes t down to 2^-74 (`TINY_ACOS`), and there t / r is below
+// 2^-7, so that `acc_angle` takes i = 0. `rocq/theories/Model.v` transcribes it
+// (`DyadicAtan.acc_acos`) for the proof of `acc_acos_bounds_correct` in
+// `rocq/theories/AccAtanAcos.v`.
+#[inline(never)]
+pub(super) fn acc_acos(x: f64) -> Option<(Pair, Pair)> {
+    let t = x.abs();
+    // Also false at a NaN.
+    if !(TINY_ACOS..1.0).contains(&t) {
+        return None;
+    }
+    let (m, k) = split(t);
+    let tb = (m << 75, m << 75, -k - 75);
+    let r = sqrt1m(m, k)?;
+    // As in `acc_asin`.
+    let rf = ((1.0 - t) * (1.0 + t)).sqrt();
+    Some(if x >= 0.0 {
+        if t >= ASIN_S {
+            acc_turn(0, false, acc_angle(r, tb, rf / t)?)
+        } else {
+            acc_turn(1, true, acc_angle(tb, r, t / rf)?)
+        }
+    } else if t < ASIN_S {
+        acc_turn(1, false, acc_angle(tb, r, t / rf)?)
+    } else {
+        acc_turn(2, true, acc_angle(r, tb, rf / t)?)
+    })
+}
+
+// The bounds of `acc_acos` as `Dyadic<2>`s. `rocq/theories/Model.v` transcribes it
+// (`DyadicAtan.acc_acos_bounds`) for the proof of `acc_acos_bounds_correct` in
+// `rocq/theories/AccAtanAcos.v`.
+#[inline(always)]
+fn acc_acos_bounds(x: f64) -> Option<(Dyadic<2>, Dyadic<2>)> {
+    if off() {
+        return None;
+    }
+    Some(to_dyadics(false, acc_acos(x)?))
+}
+
+// acos x rounded toward +∞ if `up` and toward -∞ otherwise by the stage, or `None` where it
+// declines, as `acc_atan_dir`. `rocq/theories/Model.v` transcribes it
+// (`DyadicAtan.acc_acos_dir`) for the proofs of `acc_acos_dir_correct` and `acc_acos_dir_some`
+// in `rocq/theories/AccAtanAcos.v`.
+#[inline(never)]
+pub(super) fn acc_acos_dir(x: f64, up: bool) -> Option<f64> {
+    round_dir(acc_acos_bounds(x), up)
+}
+
+// acos x rounded to nearest, ties to even, by the stage, or `None` where it declines.
+// `rocq/theories/Model.v` transcribes it (`DyadicAtan.acc_acos_near`) for the proofs of
+// `acc_acos_near_correct` and `acc_acos_near_some` in `rocq/theories/AccAtanAcos.v`.
+#[inline(never)]
+pub(super) fn acc_acos_near(x: f64) -> Option<f64> {
+    round_near(acc_acos_bounds(x))
 }

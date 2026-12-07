@@ -1,12 +1,12 @@
-(** The accurate stage of atan and asin ([src/dyadic/atan/acc.rs]),
+(** The accurate stage of atan, asin and acos ([src/dyadic/atan/acc.rs]),
     which the drivers of [src/dyadic/atan.rs] try after the fast path and
     before [ziv] and [ziv_near]: bounds on the result at 2^-190, rounded
     outward to [Dyadic<2>]s ([DyadicAtan.to_dyadics]), and a result only
     where both round to the same [f64] ([DyadicAtan.round_dir] and
     [DyadicAtan.round_near]), as in [AccPow.v].
 
-    The last step, which asin ([AccAtanAsin.v]) shares:
-    [to_dyadics_correct], that the [Dyadic<2>]s of two 256-bit
+    The last step, which asin ([AccAtanAsin.v]) and acos ([AccAtanAcos.v])
+    share: [to_dyadics_correct], that the [Dyadic<2>]s of two 256-bit
     bounds [rl 2^-190 <= y <= rh 2^-190] bound [y], or [-y] for a negative
     result; [round_dir_correct] and [round_near_correct], that the [f64]
     where both [Dyadic<2>]s round to the same bits is the rounding of any

@@ -5391,8 +5391,8 @@ Definition exact_div (fma : bool) (y x : f64) : option f64 :=
   let p := mul qs x in
   if eq p ys && eq (Generic.two_prod_err fma qs x p) zero then Some q else None.
 
-(** The accurate stage of [src/dyadic/atan/acc.rs], which [atan] and
-    [asin] try after the fast path and before [ziv], and their forms
+(** The accurate stage of [src/dyadic/atan/acc.rs], which [atan], [asin]
+    and [acos] try after the fast path and before [ziv], and their forms
     rounded to nearest before [ziv_near], as the drivers below do. Its
     [u128]s, [u64]s, [u32]s and [i64]s are [Z]s: the
     conversions that cannot change a value ([u128::from] of a [u64],
@@ -5411,9 +5411,9 @@ Definition exact_div (fma : bool) (y x : f64) : option f64 :=
     polynomial ([acc_q_correct] and [acc_q_atan]), [shr_pair] and
     [atan_small], [AccAtanAngle.v] [acc_angle] and [acc_turn],
     [AccAtanFront.v] [acc_split] and [sqrt1m], [AccAtan.v] the rounding
-    ([to_dyadics], [round_dir] and [round_near]) and [acc_atan], and
-    [AccAtanAsin.v] [acc_asin], each with its [_bounds], [_dir] and
-    [_near].
+    ([to_dyadics], [round_dir] and [round_near]) and [acc_atan],
+    [AccAtanAsin.v] [acc_asin] and [AccAtanAcos.v] [acc_acos], each with
+    its [_bounds], [_dir] and [_near].
 
     [type Pair = (u128, u128)], the 256-bit integer hi 2^128 + lo as
     [(hi, lo)], and [type Bounds = (u128, u128, i64)]. *)
@@ -5445,8 +5445,9 @@ Definition limbs_pair (r : list Z) : Pair :=
     [0..=8], so that [ACC_C[0]] is 2^127. *)
 Definition ACC_C (k : nat) : Z := 2 ^ 127 / (2 * Z.of_nat k + 1).
 
-(** [V_MAX], 2^113 + 2^94. *)
+(** [V_MAX], 2^113 + 2^94, and [TINY_ACOS], 2^-74. *)
 Definition V_MAX : Z := 2 ^ 113 + 2 ^ 94.
+Definition tiny_acos : f64 := from_bits 0x3b50000000000000.
 
 (** [fn add_pair(a: Pair, b: Pair) -> Pair] and [fn sub_pair(a: Pair, b:
     Pair) -> Pair], where [a.1.overflowing_add(b.1)] and
@@ -5823,6 +5824,49 @@ Definition acc_asin_near (x : f64) : option (option f64) :=
   let* b := acc_asin_bounds x in
   round_near b.
 
+(** [pub(super) fn acc_acos(x: f64) -> Option<(Pair, Pair)>], as
+    [acc_asin], where [(TINY_ACOS..1.0).contains(&t)] is [le tiny_acos t
+    && lt t DyadicExp.one]. *)
+Definition acc_acos (x : f64) : option (Pair * Pair) :=
+  let t := fabs x in
+  if negb (le tiny_acos t && lt t DyadicExp.one) then None else
+  let '(m, k) := acc_split t in
+  let tb := (Z.shiftl m 75, Z.shiftl m 75, - k - 75) in
+  let* r := sqrt1m m k in
+  let rf := fsqrt (mul (sub DyadicExp.one t) (add DyadicExp.one t)) in
+  if ge x zero then
+    if ge t asin_s then
+      let* a := acc_angle r tb (div rf t) in Some (acc_turn 0 false a)
+    else
+      let* a := acc_angle tb r (div t rf) in Some (acc_turn 1 true a)
+  else if lt t asin_s then
+    let* a := acc_angle tb r (div t rf) in Some (acc_turn 1 false a)
+  else
+    let* a := acc_angle r tb (div rf t) in Some (acc_turn 2 true a).
+
+(** [fn acc_acos_bounds(x: f64) -> Option<(Dyadic<2>, Dyadic<2>)>], as
+    [acc_atan_bounds]. *)
+Definition acc_acos_bounds (x : f64) : option (option (Dyadic.dyadic * Dyadic.dyadic)) :=
+  match acc_acos x with
+  | None => Some None
+  | Some r =>
+      let* b := to_dyadics false r in
+      Some (Some b)
+  end.
+
+(** [pub(super) fn acc_acos_dir(x: f64, up: bool) -> Option<f64>] and
+    [pub(super) fn acc_acos_near(x: f64) -> Option<f64>], as
+    [acc_atan_dir] and [acc_atan_near]. [AccAtanAcos.v] proves them, with
+    [acc_acos] and [acc_acos_bounds] ([acc_acos_bounds_correct],
+    [acc_acos_dir_correct] and the others). *)
+Definition acc_acos_dir (x : f64) (up : bool) : option (option f64) :=
+  let* b := acc_acos_bounds x in
+  round_dir b up.
+
+Definition acc_acos_near (x : f64) : option (option f64) :=
+  let* b := acc_acos_bounds x in
+  round_near b.
+
 (** The first level of [ziv] and [ziv_near] for [acos]: [fn acos_start(x:
     f64) -> usize], where [x != 1.0] is [negb (eq x DyadicExp.one)] and
     [usize::from(b)] of a [bool] [b] is [Nat.b2n b]. [atan] and [asin]
@@ -5839,15 +5883,15 @@ Definition acos_start (x : f64) : nat := 1 + Nat.b2n (negb (eq x DyadicExp.one))
 
     [atan], [asin], [acos] and [atan2] try the fast path after their rules
     and before [ziv], and their forms rounded to nearest before
-    [ziv_near]; [atan] and [asin] then try the accurate stage
+    [ziv_near]; [atan], [asin] and [acos] then try the accurate stage
     ([acc_atan_dir] and the others above), and call [ziv] where it
     declines. The fast path takes [FMA] as an argument, which the
     entries of the file pick as in [DyadicExp] (the section [Driver]), and
     the functions below pass [false]:
     [FastAtan.fast_atan_dir_fma], [FastAsin.fast_asin_dir_fma] and the
     others show that [true] gives the same result at every argument that
-    reaches it. The arm of the stage uses [AccAtan.v] and [AccAtanAsin.v]
-    ([AccAtan.acc_atan_dir_correct] and the others).
+    reaches it. The arm of the stage uses [AccAtan.v], [AccAtanAsin.v]
+    and [AccAtanAcos.v] ([AccAtan.acc_atan_dir_correct] and the others).
 
     [DyAtanSome.v] and [DyAsinSome.v] show that [atan_dir], [atan_near],
     [atan2_dir], [atan2_near], [asin_dir], [asin_near], [acos_dir] and
@@ -5959,6 +6003,12 @@ Definition asin_dir_with (x : f64) (up : bool) : option f64 :=
         match r with Some v => Some v | None => ziv (ev_asin x) up 2 end
     end.
 
+(** [fn acos_slow_dir<const UP: bool>(x: f64) -> f64], as
+    [atan_slow_dir_with]. *)
+Definition acos_slow_dir_with (x : f64) (up : bool) : option f64 :=
+  let* r := acc_acos_dir x up in
+  match r with Some v => Some v | None => ziv (ev_acos x) up (acos_start x) end.
+
 (** [pub(crate) fn acos(x: f64, up: bool) -> f64], with [acos_dir] as
     [atan_dir] in [atan]. *)
 Definition acos_dir_with (x : f64) (up : bool) : option f64 :=
@@ -5967,7 +6017,7 @@ Definition acos_dir_with (x : f64) (up : bool) : option f64 :=
   else
     match fast_acos_dir false x up with
     | Some r => Some r
-    | None => ziv (ev_acos x) up (acos_start x)
+    | None => acos_slow_dir_with x up
     end.
 
 (** [pub(crate) fn atan2(y: f64, x: f64, up: bool) -> f64], which calls
@@ -6007,8 +6057,9 @@ Definition atan2_dir := atan2_dir_with Dyadic.ziv.
 (** The functions of the file rounded to nearest, with [ziv_near] a
     parameter, as in [DyadicExp]. [midpoint_quotient] and [tiny_quotient],
     which do not use [ziv], are those of [Driver]. [DyAtanNear.v] proves
-    them, with [AccAtan.v] and [AccAtanAsin.v] for the arm of the
-    accurate stage ([AccAtan.acc_atan_near_correct] and the others). *)
+    them, with [AccAtan.v], [AccAtanAsin.v] and [AccAtanAcos.v] for the
+    arm of the accurate stage ([AccAtan.acc_atan_near_correct] and the
+    others). *)
 Section DriverNear.
 Variable ziv_near : (nat -> option Dyadic.encl) -> nat -> option f64.
 
@@ -6046,6 +6097,11 @@ Definition asin_near_with (x : f64) : option f64 :=
         match r with Some v => Some v | None => ziv_near (ev_asin x) 2 end
     end.
 
+(** [fn acos_slow_near(x: f64) -> f64], as [atan_slow_near_with]. *)
+Definition acos_slow_near_with (x : f64) : option f64 :=
+  let* r := acc_acos_near x in
+  match r with Some v => Some v | None => ziv_near (ev_acos x) (acos_start x) end.
+
 (** [pub(crate) fn acos_near(x: f64) -> f64] *)
 Definition acos_near_with (x : f64) : option f64 :=
   if is_nan x then Some x
@@ -6053,7 +6109,7 @@ Definition acos_near_with (x : f64) : option f64 :=
   else
     match fast_acos_near false x with
     | Some r => Some r
-    | None => ziv_near (ev_acos x) (acos_start x)
+    | None => acos_slow_near_with x
     end.
 
 (** [fn atan2_fast_near(y: f64, x: f64) -> f64] *)

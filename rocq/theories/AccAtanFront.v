@@ -1,4 +1,4 @@
-(** The front ends of the accurate stage of atan and asin
+(** The front ends of the accurate stage of atan, asin and acos
     ([src/dyadic/atan/acc.rs], [DyadicAtan] of [Model.v]).
 
     [DyadicAtan.acc_split t] reads the bits of a normal t > 0 as t = m
