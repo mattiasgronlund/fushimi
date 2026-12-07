@@ -257,27 +257,16 @@ Qed.
 
 (** ** π *)
 
-(** [dp_levels_ok_true] checks the split of [DyadicConsts.PI] at every
-    level, so [split] returns [(h, l)] there, the point [[h, h]] and [l]
-    are valid with small exponents ([dc_split_correct], [hh_correct]), and
-    their sum returns ([add_some]); [pi_correct] then bounds it. *)
+(** [DyadicConsts.pi] takes its bounds from its table without a check,
+    so it returns at every level, and [pi_correct] bounds it. *)
 Lemma pi_some :
   forall n,
   level_ok n ->
   exists p, DyadicConsts.pi n = Some p /\ encl_ok n p /\ encl_le (2 ^ 15) p /\ encl_has p PI.
 Proof.
 intros n Hn.
-assert (Hin : In n (seq 1 64)) by (apply in_seq; unfold level_ok in Hn; lia).
-pose proof (proj1 (forallb_forall dp_level_okb (seq 1 64)) dp_levels_ok_true n Hin) as H.
-unfold dp_level_okb in H.
-destruct (DyadicConsts.split n DyadicConsts.PI (-4222) 0) as [[h l] |] eqn:E;
-  rewrite ?E in H; [| discriminate H].
-destruct (dc_split_correct n _ 4222 h l PI H ltac:(unfold dc_K; lia) PI_bounds)
-  as (Hh & Heh & Hl & HEl & _).
-destruct (hh_correct n h (2 ^ 13) Hh Heh) as (Ohh & Lhh & _).
-destruct (add_some n _ l _ _ Hn Ohh Hl Lhh HEl ltac:(lia) ltac:(lia)) as (c & Ec & _).
-assert (Ep : DyadicConsts.pi n = Some c) by (unfold DyadicConsts.pi; rewrite E; exact Ec).
-exists c. split; [exact Ep|]. exact (pi_correct n c Hn Ep).
+destruct (DyadicConsts.pi n) as [p |] eqn:Ep; [| unfold DyadicConsts.pi in Ep; discriminate Ep].
+exists p. split; [reflexivity |]. exact (pi_correct n p Hn Ep).
 Qed.
 
 (** ** The drivers *)

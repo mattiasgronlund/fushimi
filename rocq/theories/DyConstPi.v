@@ -9,8 +9,10 @@
     1. [vm_compute] of the two sums bounds [2^4288 π] within
     [16 * 926 + 4 * 273] of an integer, tightly enough to show that the
     table and the next integer bracket [2^4222 π] ([PI_bounds]). [pi n]
-    is [[h, h] + l] with the split of [DyConst.v], checked at each of the
-    64 levels by [vm_compute] as there ([pi_correct]).
+    takes the top [n] limbs [h] of the table and the unit [u] of the last
+    of them as [[h, h + u]]. At each of the 64 levels, [vm_compute] checks
+    that this is [pi_split n], [[h, h] + l] with the split of [DyConst.v]
+    ([pi_split_eq]), and the split as there ([pi_correct]).
 
     As in [DyConst.v], the 4,288-bit numbers stay behind variables in
     every lemma that a tactic other than [vm_compute] works on, and in the
@@ -222,7 +224,33 @@ Qed.
 
 (** ** [split] at each level *)
 
-(** All 64 levels of [pi] *)
+(** [[h, h] + l], with the split of the table: the enclosure that
+    [fn pi<N>()] computed before it took its bounds from the table
+    directly. *)
+Definition pi_split (n : nat) : option Dyadic.encl :=
+  let* (h, l) := DyadicConsts.split n DyadicConsts.PI (-4222) 0 in
+  Dyadic.encl_add n {| Dyadic.en_lo := h; Dyadic.en_hi := h |} l.
+
+Definition dp_encl_eq_dec (p q : option Dyadic.encl) : {p = q} + {p <> q}.
+Proof. repeat decide equality. Defined.
+
+(** All 64 levels of [pi] are those of [pi_split] *)
+Definition dp_split_eqb (n : nat) : bool :=
+  if dp_encl_eq_dec (DyadicConsts.pi n) (pi_split n) then true else false.
+
+Lemma dp_split_eq_true : forallb dp_split_eqb (seq 1 64) = true.
+Proof. vm_cast_no_check (eq_refl true). Qed.
+
+Lemma pi_split_eq : forall n, level_ok n -> DyadicConsts.pi n = pi_split n.
+Proof.
+intros n Hn.
+assert (Hin : In n (seq 1 64)) by (apply in_seq; unfold level_ok in Hn; lia).
+pose proof (proj1 (forallb_forall dp_split_eqb (seq 1 64)) dp_split_eq_true n Hin) as H.
+unfold dp_split_eqb in H.
+destruct (dp_encl_eq_dec (DyadicConsts.pi n) (pi_split n)) as [E | _]; [exact E | discriminate H].
+Qed.
+
+(** All 64 levels of [pi_split] *)
 Definition dp_level_okb (n : nat) : bool :=
   dc_split_okb n (Limbs.val DyadicConsts.PI) 4222 (DyadicConsts.split n DyadicConsts.PI (-4222) 0).
 
@@ -234,7 +262,7 @@ Lemma pi_correct :
   level_ok n -> DyadicConsts.pi n = Some p ->
   encl_ok n p /\ encl_le (2 ^ 15) p /\ encl_has p PI.
 Proof.
-intros n p Hn Hp. unfold DyadicConsts.pi in Hp. revert Hp.
+intros n p Hn Hp. rewrite (pi_split_eq n Hn) in Hp. unfold pi_split in Hp. revert Hp.
 destruct (DyadicConsts.split n DyadicConsts.PI (-4222) 0) as [[h l] |] eqn:E;
   intros Hp; [| discriminate Hp].
 assert (Hin : In n (seq 1 64)) by (apply in_seq; unfold level_ok in Hn; lia).

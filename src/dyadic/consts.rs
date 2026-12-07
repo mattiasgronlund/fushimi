@@ -264,12 +264,69 @@ pub(crate) fn ln10<const N: usize>() -> (Dyadic<N>, Encl<N>) {
     split(&LN10, -4222, 53)
 }
 
-/// An enclosure of π: [h, h + 2^-(64 N - 2)] for the h of the top 64 N bits of its table, as
-/// π / 2^-4222 has 4,224 bits, the top one set. Its callers shift it, add it and multiply it
-/// by an `f64` with `Encl::mul`, which rounds, so that none needs h times an integer to be
-/// exact, as those of ln 2 and ln 10 do, and h keeps all of its bits. `pi_width` in
-/// `rocq/theories/DyPiWidth.v` proves that it is at most 2^-(64 N - 2) wide.
+/// An enclosure of π: [h, h + u] for the h of the top N limbs of its table, its top 64 N bits,
+/// as π / 2^-4222 has 4,224 bits, the top one set, and the unit u = 2^-(64 N - 2) of the low
+/// limb of h. Its callers shift it, add it and multiply it by an `f64` with `Encl::mul`, which
+/// rounds, so that none needs h times an integer to be exact, as those of ln 2 and ln 10 do,
+/// and h keeps all of its bits. `rocq/theories/Model.v` transcribes it, `pi_correct` in
+/// `rocq/theories/DyConstPi.v` proves that it encloses π, and `pi_width` in
+/// `rocq/theories/DyPiWidth.v` that it is at most 2^-(64 N - 2) wide.
+///
+/// It reads both bounds from the table, where it took them from `split` before, which rounds
+/// the limbs below the top N down and up. On CORE-MATH's hard cases, in a crate that links
+/// `cr`, built for haswell, that took 97.80 to 673.48 fewer instructions per call of atan and
+/// acos, or 4.02 to 6.26 % of them, in all three roundings, and 55.29 fewer per call of asin
+/// toward -∞ or +∞, while asin to nearest took 0.28 more (cachegrind chase=no, 2026-12-06,
+/// against 4bb14dc3 with `ziv` of atan, asin and acos started at 2 limbs). Built for x86-64,
+/// with and without an FMA, it took 107.64 to 744.36 and 60.94 fewer, and 0.28 more. The code
+/// of that crate was 23,536 bytes smaller built for haswell, and 21,248 built for x86-64.
 pub(crate) fn pi<const N: usize>() -> Encl<N> {
-    let (h, l) = split(&PI, -4222, 0);
-    Encl { lo: h, hi: h }.add(&l)
+    // π = T 2^-4222 + l with 0 <= l < 2^-4222 for the T of `PI`, and T = H 2^(64 (66 - N)) + w
+    // for the top N limbs H of T and w < 2^(64 (66 - N)), so that h <= π < h + u for the h of H
+    // and u = 2^(-4222 + 64 (66 - N)), the unit of its last limb. No limb of `PI` is u64::MAX,
+    // so that h + u is the mantissa of h with 1 added to its low limb, without a carry. This is
+    // the enclosure that `split` gave, h and the bound of h + l rounded up, without its window.
+    let mut m = [0; N];
+    m.copy_from_slice(&PI[66 - N..]);
+    let lo = Dyadic {
+        neg: false,
+        exp: -4222 + 64 * (66 - N) as i64,
+        m,
+    };
+    m[0] += 1;
+    Encl {
+        lo,
+        hi: Dyadic {
+            neg: false,
+            exp: lo.exp,
+            m,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // `pi` gives, bit for bit, the enclosure [h, h] + l of the split of `PI`, which it took
+    // before it read its bounds from the table directly.
+    fn pi_split<const N: usize>() -> Encl<N> {
+        let (h, l) = split(&PI, -4222, 0);
+        Encl { lo: h, hi: h }.add(&l)
+    }
+
+    #[test]
+    fn pi_is_split() {
+        fn check<const N: usize>() {
+            assert_eq!(pi::<N>(), pi_split::<N>(), "N = {}", N);
+        }
+        check::<1>();
+        check::<2>();
+        check::<3>();
+        check::<4>();
+        check::<8>();
+        check::<16>();
+        check::<32>();
+        check::<64>();
+    }
 }

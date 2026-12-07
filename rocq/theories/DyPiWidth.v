@@ -1,7 +1,8 @@
 (** * The width of π in the dyadic kernel
 
-    [DyadicConsts.pi n] of [Model.v] is [[h, h] + l], with the split of
-    its table [DyadicConsts.PI]. Its enclosure is at most
+    [DyadicConsts.pi n] of [Model.v] is [[h, h + u]], for the top [n]
+    limbs [h] of its table [DyadicConsts.PI] and the unit [u] of the last
+    of them. Its enclosure is at most
     [2^(2 - dprec n) = 2 * eps n] wide ([pi_width]). As [pi_correct] of
     [DyConstPi.v] does, the proof checks each of the 64 levels by
     [vm_compute]. *)

@@ -1993,10 +1993,17 @@ Definition PI : list Z := [
   0xef9519b3cd3a431b; 0x514a08798e3404dd; 0x020bbea63b139b22; 0x29024e088a67cc74;
   0xc4c6628b80dc1cd1; 0xc90fdaa22168c234].
 
-(** [fn pi<N>() -> Encl<N>] *)
+(** [fn pi<N>() -> Encl<N>]: [m] is [PI[66 - N..]], and the mantissa of
+    [hi] is [m] after [m[0] += 1], a [u64] addition, which cannot
+    overflow, as no limb of [PI] is [u64::MAX], computed without a
+    check. *)
 Definition pi (n : nat) : option Dyadic.encl :=
-  let* (h, l) := split n PI (-4222) 0 in
-  Dyadic.encl_add n {| Dyadic.en_lo := h; Dyadic.en_hi := h |} l.
+  let m := skipn (66 - n) PI in
+  let lo :=
+    {| Dyadic.dy_neg := false; Dyadic.dy_exp := -4222 + 64 * Z.of_nat (66 - n); Dyadic.dy_m := m |} in
+  let m := Limbs.update m 0 (Limbs.limb m 0 + 1 :: nil) in
+  let hi := {| Dyadic.dy_neg := false; Dyadic.dy_exp := Dyadic.dy_exp lo; Dyadic.dy_m := m |} in
+  Some {| Dyadic.en_lo := lo; Dyadic.en_hi := hi |}.
 
 End DyadicConsts.
 
