@@ -104,8 +104,12 @@
 // and `fast_acos_val0`), which computes them from `fast_asin_poly`, without atan, and with no
 // division but that of `stage0_sqrt` above 1/2.
 // Where the second stage's test fails too, or the fast path declines the argument, the function
-// calls `ziv` or `ziv_near` as before. The core of the second stage (`fast_atan_core`) takes
-// atan t, for a double-double t = th + tl in [2^-61, 129/128], as atan c + atan u for c = i / 64,
+// calls `ziv` or `ziv_near`. Those of atan, asin and acos start at 2 limbs, as a test at 1 limb
+// almost never passes after a failed test of the second stage, but at 1 limb for acos at 1,
+// which the fast path declines as its result is exact, and those of atan2 start at 1 limb (the
+// comment above `acos_start`).
+// The core of the second stage (`fast_atan_core`) takes atan t, for a double-double
+// t = th + tl in [2^-61, 129/128], as atan c + atan u for c = i / 64,
 // with i the integer nearest 64 th, and u = (t - c) / (1 + t c), with atan c in double-double
 // from a table (`ATAN_TABLE` of `src/dyadic/atan/tables.rs`), u from `dd_div`, so that
 // |u| <= 2^-7, and atan u from the odd Taylor polynomial of degree 11 (`fast_atan_poly`), within
@@ -1575,11 +1579,55 @@ fn fast_atan2_near2<const FMA: bool>(y: f64, x: f64) -> Option<f64> {
     Some(if y < 0.0 { -r } else { r })
 }
 
+// The first level of `ziv` and `ziv_near` at the arguments that the rules and the fast path
+// leave: 2 limbs for atan, asin and acos, but 1 for acos at 1 (`acos_start`), and 1 limb for
+// atan2, as below. A test that passes gives the correct rounding at any level, so that a start
+// at 2 limbs can change the result only of a call whose test passes at 1 limb
+// and fails at each of 2 to 32 limbs, which `ziv_cap` or `ziv_near_cap` then computes at 64
+// limbs. Nearly every call that reaches `ziv` or `ziv_near` comes after the test of the second
+// stage of the fast path failed, with its error 2^-70 (`ERR70`): with 1/2 < h < 2, that puts
+// the result f within about 2^-68 |f| of a rounding boundary, an `f64` in the directions
+// (`round_dir_err`) and a midpoint between two `f64`s to nearest (`round_near_err`). The bounds
+// of an enclosure at 1 limb have 64-bit mantissas and the boundary at most 54 significant bits,
+// so that no bound lies strictly between f and the boundary, and the test at 1 limb passes only
+// where the bound on the side of the boundary is the boundary itself. When every call started
+// at 1 limb, none of the 231 calls that came after a failed test at the arguments of
+// `hard_cases` in `src/cr/tests/mpfr/hard_cases.rs` returned at 1 limb, in a build for the CPU
+// of the host (a Zen 2, with an FMA) and in one without an FMA: all of them returned at 2
+// limbs, but 35 of atan2, at 4. That is measured, not proved. The arguments at which the core
+// of the second stage meets 0 < |t - c| < 2^-80, which the fast path declines without a test,
+// start at 2 limbs too. On CORE-MATH's hard cases in `src/cr/tests/mpfr/hard_cases.wc`, the
+// start at 2 limbs took 1,267.39 to 6,085.12 fewer instructions per call of atan, asin and
+// acos, or 31.84 to 36.03 % of them, in all three roundings, in a crate that links `cr`, built
+// for haswell, and 1,272.42 to 6,082.76 fewer, or 31.22 to 35.90 %, built for x86-64 with and
+// without an FMA, cachegrind chase=no (2026-12-06, against 4bb14dc3).
+// atan2 starts at 1 limb all the same. Its fast path also declines, without a test, the
+// arguments with x > 0 and a quotient |y| / x below 2^-1021, as the rounding tests scale by 2^e
+// only for e >= -1021 (`fast_atan2_pos1` and `fast_atan2_pos`), most of which return at 1
+// limb: of those in `ATAN2_START_CASES` of the tests, one returns at 2 limbs to nearest. With a
+// start at 2 limbs but at 1 where x > 0 and |y| < 2^-1000 x, which holds those, atan2 took 0.73
+// to 3.79 more instructions per call on five sets of arguments, for that test and for |y| kept
+// across the fast path, in a crate that links `cr`, built for haswell, cachegrind chase=no
+// (2026-12-06, against 4bb14dc3).
+//
+// `rocq/theories/Model.v` transcribes `acos_start`. The proofs need of it only that
+// `acos_start(1.0)` is at most 64, in `acos_dir_exact_with` of `rocq/theories/DyAtanExact.v`:
+// the theorems of the drivers hold at every start.
+
+// The first level for acos x: 1 at x = 1, and 2 elsewhere. At 1, the fast path returns `None`
+// without a test, and the exact enclosure [0, 0] of acos 1, the one result of acos that is an
+// `f64`, settles it at the first level that `ziv` or `ziv_near` tries. Taken as 1 plus a 0 or 1
+// from the comparison, not as a choice of 1 or 2.
+fn acos_start(x: f64) -> usize {
+    1 + usize::from(x != 1.0)
+}
+
 // atan2(y, x) rounded to nearest by the fast path, or by `ziv_near` where it returns `None`.
 #[cfg_attr(fushimi_kernel_dispatch, inline(always))]
 fn atan2_fast_near<const FMA: bool>(y: f64, x: f64) -> f64 {
     match fast_atan2_near::<FMA>(y, x) {
         Some(r) => r,
+        // At 1 limb, as the comment on the first level, above `acos_start`, says.
         None => ziv_near(&Atan2(y, x), 1),
     }
 }
@@ -1614,7 +1662,8 @@ fn atan_dir_with<const FMA: bool, const UP: bool>(x: f64) -> f64 {
     } else if let Some(r) = fast_atan_dir::<FMA>(x, UP) {
         r
     } else {
-        ziv(&Atan(x), UP, 1)
+        // At 2 limbs, as the comment on the first level, above `acos_start`, says.
+        ziv(&Atan(x), UP, 2)
     }
 }
 
@@ -1638,7 +1687,8 @@ fn atan_near_with<const FMA: bool>(x: f64) -> f64 {
     } else if let Some(r) = fast_atan_near::<FMA>(x) {
         r
     } else {
-        ziv_near(&Atan(x), 1)
+        // At 2 limbs, as in `atan_dir_with`.
+        ziv_near(&Atan(x), 2)
     }
 }
 
@@ -1671,7 +1721,8 @@ fn asin_dir_with<const FMA: bool, const UP: bool>(x: f64) -> f64 {
     } else if let Some(r) = fast_asin_dir::<FMA>(x, UP) {
         r
     } else {
-        ziv(&Asin(x), UP, 1)
+        // At 2 limbs, as in `atan_dir_with`.
+        ziv(&Asin(x), UP, 2)
     }
 }
 
@@ -1693,7 +1744,8 @@ fn asin_near_with<const FMA: bool>(x: f64) -> f64 {
     } else if let Some(r) = fast_asin_near::<FMA>(x) {
         r
     } else {
-        ziv_near(&Asin(x), 1)
+        // At 2 limbs, as in `atan_dir_with`.
+        ziv_near(&Asin(x), 2)
     }
 }
 
@@ -1723,7 +1775,7 @@ fn acos_dir_with<const FMA: bool, const UP: bool>(x: f64) -> f64 {
     } else if let Some(r) = fast_acos_dir::<FMA>(x, UP) {
         r
     } else {
-        ziv(&Acos(x), UP, 1)
+        ziv(&Acos(x), UP, acos_start(x))
     }
 }
 
@@ -1742,7 +1794,7 @@ fn acos_near_with<const FMA: bool>(x: f64) -> f64 {
     } else if let Some(r) = fast_acos_near::<FMA>(x) {
         r
     } else {
-        ziv_near(&Acos(x), 1)
+        ziv_near(&Acos(x), acos_start(x))
     }
 }
 
@@ -1812,6 +1864,7 @@ fn atan2_dir_with<const FMA: bool, const UP: bool>(y: f64, x: f64) -> f64 {
             Some(q) => toward_zero(q, UP),
             None => match fast_atan2_dir::<FMA>(y, x, UP) {
                 Some(r) => r,
+                // At 1 limb, as in `atan2_fast_near`.
                 None => ziv(&Atan2(y, x), UP, 1),
             },
         }

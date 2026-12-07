@@ -30,10 +30,12 @@
 // it. A case counts as retried if one did. Some functions start Ziv's strategy past 1 limb, so
 // that a case of theirs can return past level 1 without a retry: `pown`, and `pow` at an
 // integer y from -2^31 to 2^31 - 1, at 2 limbs for large exponents, and `pow` at 4 limbs at
-// the other y (`src/dyadic/pow.rs`); `log10` and `asinh` at 2 limbs (`src/dyadic/log.rs`); and
-// e^x, 2^x, 10^x, sinh and cosh, and tanh rounded to nearest, at 2 limbs in the ranges where
-// `exp_start` and the other helpers of `src/dyadic/exp.rs` return 2. `cbrt` and `hypot` never
-// call `ziv` (`src/dyadic/root.rs`), so each of their cases is at none.
+// the other y (`src/dyadic/pow.rs`); `ln`, `log2`, `log10`, `asinh`, `acosh` and `atanh` at 2
+// limbs (`src/dyadic/log.rs`); e^x, 2^x, 10^x, sinh, cosh and tanh, at 2 limbs in the
+// ranges where `exp_start` and the other helpers of `src/dyadic/exp.rs` return 2;
+// and `atan` and `asin` at 2 limbs, and `acos` at 2 limbs but at 1 limb at x = 1 (`acos_start`
+// of `src/dyadic/atan.rs`), while `atan2` starts at 1 limb. `cbrt` and `hypot` never call `ziv`
+// (`src/dyadic/root.rs`), so each of their cases is at none.
 // `soak` prints, for each function, how many cases returned at each level and how many of
 // those were retried, and then the cases past level 1: all of them if there are at most `KEPT`
 // (100), and otherwise at most `SHOWN` (20) of those at the two highest levels that they

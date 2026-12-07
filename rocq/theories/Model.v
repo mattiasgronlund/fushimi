@@ -5300,6 +5300,15 @@ Definition exact_div (fma : bool) (y x : f64) : option f64 :=
   let p := mul qs x in
   if eq p ys && eq (Generic.two_prod_err fma qs x p) zero then Some q else None.
 
+(** The first level of [ziv] and [ziv_near] for [acos]: [fn acos_start(x:
+    f64) -> usize], where [x != 1.0] is [negb (eq x DyadicExp.one)] and
+    [usize::from(b)] of a [bool] [b] is [Nat.b2n b]. [atan] and [asin]
+    start at 2, and [atan2] at 1. The proofs need of it only that
+    [acos_start] is at most 64 at 1, in [DyAtanExact.acos_dir_exact_with]:
+    the theorems of the drivers in [DyAtan.v], [DyAsin.v], [DyAtanNear.v]
+    and [DyAtanSome.v] hold at every start. *)
+Definition acos_start (x : f64) : nat := 1 + Nat.b2n (negb (eq x DyadicExp.one)).
+
 (** The functions of the file with [ziv] a parameter: [atan_dir_with ziv] is
     [atan] with [ziv] for [Dyadic.ziv], and [atan_dir] after the section is
     [atan_dir_with Dyadic.ziv]. The proofs also apply them to a [ziv] that
@@ -5401,7 +5410,7 @@ Definition atan_dir_with (x : f64) (up : bool) : option f64 :=
   if is_nan x then Some x
   else if ge (fabs x) huge_atan then pi_times_with (copysign DyadicLog.half x) up
   else if lt (fabs x) DyadicExp.tiny_hyp then Some (DyadicExp.toward_zero x up)
-  else match fast_atan_dir false x up with Some r => Some r | None => ziv (ev_atan x) up 1 end.
+  else match fast_atan_dir false x up with Some r => Some r | None => ziv (ev_atan x) up 2 end.
 
 (** [pub(crate) fn asin(x: f64, up: bool) -> f64], with [asin_dir] as
     [atan_dir] in [atan]. *)
@@ -5409,14 +5418,18 @@ Definition asin_dir_with (x : f64) (up : bool) : option f64 :=
   if is_nan x then Some x
   else if gt (fabs x) DyadicExp.one then Some B754_nan
   else if lt (fabs x) tiny_asin then Some (DyadicExp.away x up)
-  else match fast_asin_dir false x up with Some r => Some r | None => ziv (ev_asin x) up 1 end.
+  else match fast_asin_dir false x up with Some r => Some r | None => ziv (ev_asin x) up 2 end.
 
 (** [pub(crate) fn acos(x: f64, up: bool) -> f64], with [acos_dir] as
     [atan_dir] in [atan]. *)
 Definition acos_dir_with (x : f64) (up : bool) : option f64 :=
   if is_nan x then Some x
   else if gt (fabs x) DyadicExp.one then Some B754_nan
-  else match fast_acos_dir false x up with Some r => Some r | None => ziv (ev_acos x) up 1 end.
+  else
+    match fast_acos_dir false x up with
+    | Some r => Some r
+    | None => ziv (ev_acos x) up (acos_start x)
+    end.
 
 (** [pub(crate) fn atan2(y: f64, x: f64, up: bool) -> f64], which calls
     [atan2_dir::<true>(y, x)] if [up] and [atan2_dir::<false>(y, x)]
@@ -5471,20 +5484,24 @@ Definition atan_near_with (x : f64) : option f64 :=
   if is_nan x then Some x
   else if ge (fabs x) huge_atan then pi_times_near_with (copysign DyadicLog.half x)
   else if lt (fabs x) DyadicExp.tiny_near then Some x
-  else match fast_atan_near false x with Some r => Some r | None => ziv_near (ev_atan x) 1 end.
+  else match fast_atan_near false x with Some r => Some r | None => ziv_near (ev_atan x) 2 end.
 
 (** [pub(crate) fn asin_near(x: f64) -> f64] *)
 Definition asin_near_with (x : f64) : option f64 :=
   if is_nan x then Some x
   else if gt (fabs x) DyadicExp.one then Some B754_nan
   else if lt (fabs x) tiny_asin then Some x
-  else match fast_asin_near false x with Some r => Some r | None => ziv_near (ev_asin x) 1 end.
+  else match fast_asin_near false x with Some r => Some r | None => ziv_near (ev_asin x) 2 end.
 
 (** [pub(crate) fn acos_near(x: f64) -> f64] *)
 Definition acos_near_with (x : f64) : option f64 :=
   if is_nan x then Some x
   else if gt (fabs x) DyadicExp.one then Some B754_nan
-  else match fast_acos_near false x with Some r => Some r | None => ziv_near (ev_acos x) 1 end.
+  else
+    match fast_acos_near false x with
+    | Some r => Some r
+    | None => ziv_near (ev_acos x) (acos_start x)
+    end.
 
 (** [fn atan2_fast_near(y: f64, x: f64) -> f64] *)
 Definition atan2_fast_near_with (y x : f64) : option f64 :=

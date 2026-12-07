@@ -399,7 +399,7 @@ destruct (lt (fabs x) DyadicExp.tiny_hyp) eqn:G; cbv iota in H.
 destruct (DyadicAtan.fast_atan_dir false x up) eqn:F; cbv iota in H.
 { injection H as <-. apply Hp.
   exact (fast_atan_dir_correct false x up _ Fx (fast_atan_dir_range x Fx G0 G) F). }
-apply (Hz (DyadicAtan.ev_atan x) up 1%nat); [|exact H].
+apply (Hz (DyadicAtan.ev_atan x) up 2%nat); [|exact H].
 intros n a Hn Ha. exact (ev_atan_correct x n a Hn Fx Ha).
 Qed.
 

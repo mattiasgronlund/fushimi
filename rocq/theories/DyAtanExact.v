@@ -140,6 +140,8 @@ cbv iota.
 replace (DyadicAtan.fast_acos_dir false DyadicExp.one up) with (@None f64)
   by (destruct up; vm_compute; reflexivity).
 cbv iota.
+(* [acos] starts the driver at 1 there ([acos_start]). *)
+replace (DyadicAtan.acos_start DyadicExp.one) with 1%nat by (vm_compute; reflexivity).
 apply Hz0; [lia | exact ev_acos_one].
 Qed.
 

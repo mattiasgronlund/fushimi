@@ -2497,6 +2497,149 @@ mod mpfr {
         ziv_level().0
     }
 
+    // The function `i` at `x`, toward +∞ if `up` is `Some(true)`, toward -∞ if it is
+    // `Some(false)` and to nearest if it is `None`, with the levels that `ziv` and `ziv_near`
+    // used in it, `(level, failed)` as `ziv_level` gives them: level 0 where a rule or the fast
+    // path settled it.
+    fn with_level(i: usize, x: f64, up: Option<bool>) -> (f64, (usize, usize)) {
+        reset_ziv_level();
+        let r = match up {
+            Some(up) => FUNCTIONS[i].1(x, up),
+            None => NEAR[i](x),
+        };
+        (r, ziv_level())
+    }
+
+    // The same for atan2 at (y, x).
+    fn with_level2(y: f64, x: f64, up: Option<bool>) -> (f64, (usize, usize)) {
+        reset_ziv_level();
+        let r = match up {
+            Some(up) => atan2(y, x, up),
+            None => atan2_near(y, x),
+        };
+        (r, ziv_level())
+    }
+
+    // The roundings that a case "to nearest" or "in the directions" takes, as `with_level` and
+    // `with_level2` take them.
+    fn roundings(near: bool) -> &'static [Option<bool>] {
+        if near {
+            &[None]
+        } else {
+            &[Some(false), Some(true)]
+        }
+    }
+
+    // One argument per call of `ziv` and `ziv_near` in atan, asin and acos, each of which starts
+    // at 2 limbs there, as (function, to nearest, x): for each function, one at which its fast
+    // path fails in both directions, so that it reaches `ziv` in both, and one at which it fails
+    // to nearest, so that it reaches `ziv_near`. Each is, of the arguments of that function in
+    // `src/cr/tests/mpfr/hard_cases.wc` at which it reaches that call and the test at 2 limbs
+    // passes, with and without an FMA, the one with the highest h, the hardness that its
+    // comment there gives.
+    const START_2_CASES: [(usize, bool, f64); 6] = [
+        (ATAN, false, 8.940696716310023e-7),  // h=126
+        (ATAN, true, 2.7702853127535985e0),   // h=116
+        (ASIN, false, 1.7881393432608611e-6), // h=126
+        (ASIN, true, 1.0763481001671434e-4),  // h=111
+        (ACOS, false, 9.717008771394217e-4),  // h=115
+        (ACOS, true, 8.298723566019295e-2),   // h=111
+    ];
+
+    // Each argument of `START_2_CASES` reaches its call of `ziv` or `ziv_near`, which starts at
+    // 2 limbs, and the first test that it makes passes: `ziv_level` gives (2, 0). With a start at
+    // 1 limb it gave (2, 1), as the test at 1 limb failed, with and without an FMA. The
+    // function gives MPFR's roundings there, in both directions and to nearest (`check`).
+    #[test]
+    fn hard_cases_start_at_2() {
+        for (i, near, x) in START_2_CASES {
+            for &up in roundings(near) {
+                let (_, level) = with_level(i, x, up);
+                assert!(
+                    level == (2, 0),
+                    "{}({x:e}), up = {up:?}: `ziv` at level {} after {} failed tests, not at \
+                     2 after none",
+                    FUNCTIONS[i].0,
+                    level.0,
+                    level.1
+                );
+            }
+            super::check(i, x);
+        }
+    }
+
+    // Arguments of atan2 in `src/cr/tests/mpfr/hard_cases.wc`, as (y, x, to nearest, the
+    // levels that `ziv_level` gives there, with and without an FMA), at which atan2 reaches
+    // `ziv` or `ziv_near`, which start at 1 limb (the comment above `acos_start` in
+    // `src/dyadic/atan.rs`): each returns at 2^k limbs after k failed tests.
+    const ATAN2_START_CASES: [(f64, f64, bool, (usize, usize)); 6] = [
+        // The test at 1 limb fails, and that at 2 passes. Of the arguments there at which atan2
+        // reaches `ziv_near` and |y| / x is at least 2^-1021, the one whose test at 2 limbs
+        // passes (h=71): the others need 4 limbs. With a start at 2 limbs it gave (2, 0).
+        (-3.807414545556393e-38, 1.0709840812221617e-35, true, (2, 1)),
+        // The tests at 1 and 2 limbs fail, and that at 4 passes. Of the arguments there at
+        // which atan2 reaches `ziv` in both directions and |y| / x is at least 2^-1021, all of
+        // which return at 4 limbs, the one with the highest h (h=148) whose result lies nearest
+        // an `f64`. With a start at 2 limbs it gave (4, 1).
+        (4.130752478399212e15, 4.554893044143375e15, false, (4, 2)),
+        // x > 0 and |y| / x is below 2^-1021, so that the fast path returns `None` without a
+        // test, and the test at 1 limb passes in all three roundings.
+        (-1.5046327690525283e-36, 4.646927838993072e282, true, (1, 0)),
+        (
+            -1.5046327690525283e-36,
+            4.646927838993072e282,
+            false,
+            (1, 0),
+        ),
+        // The same, but to nearest the test at 1 limb fails and that at 2 passes.
+        (2.1519593904791226e-283, 9.671406556917032e24, true, (2, 1)),
+        (2.1519593904791226e-283, 9.671406556917032e24, false, (1, 0)),
+    ];
+
+    // atan2 starts `ziv` and `ziv_near` at 1 limb, so that at each argument of
+    // `ATAN2_START_CASES` it returns at the level that the case gives, 2^k limbs after k failed
+    // tests, and gives MPFR's roundings there (`check2`).
+    #[test]
+    fn atan2_hard_cases_start() {
+        for (y, x, near, want) in ATAN2_START_CASES {
+            assert_eq!(
+                want.0,
+                1 << want.1,
+                "atan2({y:e}, {x:e}): the levels of the case are not those of a start at 1 limb"
+            );
+            for &up in roundings(near) {
+                let (_, level) = with_level2(y, x, up);
+                assert!(
+                    level == want,
+                    "atan2({y:e}, {x:e}), up = {up:?}: `ziv` at level {} after {} failed \
+                     tests, not at {} after {}",
+                    level.0,
+                    level.1,
+                    want.0,
+                    want.1
+                );
+            }
+            super::check2(y, x);
+        }
+    }
+
+    // acos 1 = 0, at which the fast path returns `None` without a test, reaches `ziv` and
+    // `ziv_near`, which start at 1 limb there (`acos_start`), and the exact enclosure [0, 0]
+    // settles it at that level in all three roundings.
+    #[test]
+    fn acos_one_starts_at_1() {
+        for up in [Some(false), Some(true), None] {
+            let (r, level) = with_level(ACOS, 1.0, up);
+            assert!(
+                r.to_bits() == 0 && level == (1, 0),
+                "acos(1), up = {up:?}: {r:e} at level {} after {} failed tests, not +0 at 1 \
+                 after none",
+                level.0,
+                level.1
+            );
+        }
+    }
+
     // `PI` is floor(π 2^4222): the floors of π 2^4222 rounded down and up to 4,300 bits are
     // equal, so they are that of π 2^4222.
     #[test]

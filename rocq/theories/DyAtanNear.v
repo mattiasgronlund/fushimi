@@ -246,7 +246,7 @@ destruct (lt (fabs x) DyadicExp.tiny_near) eqn:G; cbv iota in H.
 destruct (DyadicAtan.fast_atan_near false x) eqn:F; cbv iota in H.
 { injection H as <-.
   exact (fast_atan_near_correct false x _ Fx (fast_atan_near_range x Fx G0 G) F). }
-apply (ziv_near_strict_correct (DyadicAtan.ev_atan x) 1%nat); [|exact H].
+apply (ziv_near_strict_correct (DyadicAtan.ev_atan x) 2%nat); [|exact H].
 intros n a Hn Ha. exact (ev_atan_correct x n a Hn Fx Ha).
 Qed.
 
@@ -270,7 +270,7 @@ destruct (lt (fabs x) DyadicAtan.tiny_asin) eqn:G2; cbv iota in H.
 destruct (DyadicAtan.fast_asin_near false x) eqn:F; cbv iota in H.
 { injection H as <-.
   exact (fast_asin_near_correct false x _ Fx (fast_asin_range x Fx G1 G2) F). }
-apply (ziv_near_strict_correct (DyadicAtan.ev_asin x) 1%nat); [|exact H].
+apply (ziv_near_strict_correct (DyadicAtan.ev_asin x) 2%nat); [|exact H].
 intros n a Hn Ha. exact (ev_asin_correct x n a Hn Fx Dx Ha).
 Qed.
 
@@ -290,7 +290,7 @@ destruct (gt (fabs x) DyadicExp.one) eqn:G1; cbv iota in H.
   rewrite dexp_one_R in G1'. lra. }
 destruct (DyadicAtan.fast_acos_near false x) eqn:F; cbv iota in H.
 { injection H as <-. exact (fast_acos_near_correct false x _ Fx (fast_acos_range x Fx G1) F). }
-apply (ziv_near_strict_correct (DyadicAtan.ev_acos x) 1%nat); [|exact H].
+apply (ziv_near_strict_correct (DyadicAtan.ev_acos x) (DyadicAtan.acos_start x)); [|exact H].
 intros n a Hn Ha. exact (ev_acos_correct x n a Hn Fx Dx Ha).
 Qed.
 

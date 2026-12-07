@@ -169,7 +169,7 @@ destruct (lt (fabs x) DyadicAtan.tiny_asin) eqn:G2; cbv iota in H.
 destruct (DyadicAtan.fast_asin_dir false x up) eqn:F; cbv iota in H.
 { injection H as <-. apply Hp.
   exact (fast_asin_dir_correct false x up _ Fx (fast_asin_range x Fx G1 G2) F). }
-apply (Hz (DyadicAtan.ev_asin x) up 1%nat); [|exact H].
+apply (Hz (DyadicAtan.ev_asin x) up 2%nat); [|exact H].
 intros n a Hn Ha. exact (ev_asin_correct x n a Hn Fx Dx Ha).
 Qed.
 
@@ -214,7 +214,7 @@ destruct (gt (fabs x) DyadicExp.one) eqn:G1; cbv iota in H.
 destruct (DyadicAtan.fast_acos_dir false x up) eqn:F; cbv iota in H.
 { injection H as <-. apply Hp.
   exact (fast_acos_dir_correct false x up _ Fx (fast_acos_range x Fx G1) F). }
-apply (Hz (DyadicAtan.ev_acos x) up 1%nat); [|exact H].
+apply (Hz (DyadicAtan.ev_acos x) up (DyadicAtan.acos_start x)); [|exact H].
 intros n a Hn Ha. exact (ev_acos_correct x n a Hn Fx Dx Ha).
 Qed.
 
