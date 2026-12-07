@@ -2605,7 +2605,7 @@ mod mpfr {
     // tests, and gives MPFR's roundings there (`check2`).
     #[test]
     fn atan2_hard_cases_start() {
-        // With the accurate stage of atan off, as in `hard_cases_start_at_2`:
+        // With the accurate stage of atan and asin off, as in `hard_cases_start_at_2`:
         // atan2 has none.
         set_inv_trig_acc(false);
         for (y, x, near, want) in ATAN2_START_CASES {
@@ -3386,8 +3386,9 @@ mod mpfr {
         );
         s += &format!(
             "/// floor(atan(i / 64) 2^190) for i from 0 to {}, the table of the accurate stage \
-             of atan in\n\
-             /// `src/dyadic/atan/acc.rs`, each as its three 64-bit limbs from the lowest:\n\
+             of atan and\n\
+             /// asin in `src/dyadic/atan/acc.rs`, each as its three 64-bit limbs from the \
+             lowest:\n\
              /// atan(i / 64) is in [T, T + 1] at 2^-190 for the entry T. \
              `ModelAccAtanTable.v` transcribes\n\
              /// it, and the test `acc_atan_table` checks it against MPFR.\n\
@@ -3461,7 +3462,7 @@ mod mpfr {
     }
 
     // The functions of `FUNCTIONS` that have an accurate stage (`src/dyadic/atan/acc.rs`).
-    const ACC_FUNCTIONS: [usize; 1] = [ATAN];
+    const ACC_FUNCTIONS: [usize; 2] = [ATAN, ASIN];
 
     // The bounds of the accurate stage of the function `i` at x, at 2^-190 on |f(x)|, and
     // whether f(x) < 0, or `None` where it declines.
@@ -3470,6 +3471,7 @@ mod mpfr {
     fn acc_raw(i: usize, x: f64) -> Option<AccRaw> {
         match i {
             ATAN => acc::acc_atan(x),
+            ASIN => acc::acc_asin(x),
             _ => unreachable!(),
         }
     }
@@ -3483,6 +3485,11 @@ mod mpfr {
                 acc_atan_dir(x, true),
                 acc_atan_near(x),
             ],
+            ASIN => [
+                acc_asin_dir(x, false),
+                acc_asin_dir(x, true),
+                acc_asin_near(x),
+            ],
             _ => unreachable!(),
         }
     }
@@ -3493,7 +3500,7 @@ mod mpfr {
         let t = x.abs();
         match i {
             ATAN => (TINY_ASIN..HUGE_ATAN).contains(&t),
-            _ => unreachable!(),
+            _ => (TINY_ASIN..1.0).contains(&t),
         }
     }
 
@@ -3660,11 +3667,15 @@ mod mpfr {
     // (function, rounding, n, left): of the arguments in `src/cr/tests/mpfr/hard_cases.wc`, the
     // n that reach the accurate stage, and those at which it declines, so that `ziv` or
     // `ziv_near` computes f(x), with and without an FMA. It settles the others.
-    const ACC_PINS: [(usize, usize, usize, &[f64]); 3] = [
+    const ACC_PINS: [(usize, usize, usize, &[f64]); 6] = [
         (ATAN, 0, 14, &[]),
         // h=126.
         (ATAN, 1, 14, &[8.940696716310023e-7]),
         (ATAN, 2, 9, &[]),
+        // h=126, in both directions.
+        (ASIN, 0, 36, &[1.7881393432608611e-6]),
+        (ASIN, 1, 36, &[1.7881393432608611e-6]),
+        (ASIN, 2, 20, &[]),
     ];
 
     // Of the hard cases, as many reach the accurate stage as `ACC_PINS` says, and the stage

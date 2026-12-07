@@ -4,8 +4,9 @@
     return, where they return, their function at finite arguments of its
     domain rounded to nearest as [near_round] says: the loop by
     [ziv_near_strict_correct] and the enclosures of [DyAtan.v] and
-    [DyAsin.v], the accurate stage of [atan] before it by [AccAtan.v],
-    the fast path by [FastAtan.v] and [FastAsin.v], and the rules before them by the
+    [DyAsin.v], the accurate stage of [atan] and [asin] before it by
+    [AccAtan.v] and [AccAtanAsin.v], the fast path
+    by [FastAtan.v] and [FastAsin.v], and the rules before them by the
     cells of [NearCells.v], the bounds of [DyAtanTiny.v] and of π, and,
     for the quotients of [atan2_near_with] midway between two [f64]s
     below 2^-1021, by [DyAtanMidQ.v]. Where they return with
@@ -18,7 +19,7 @@ From Fushimi Require Import Model Mpfr Limbs Elementary LogReal AtanReal DyRound
   DyDriver DyGrow DyConst DyExpCore DyExpRules DyExp ExpReal DyHyp DyHypRules DyLogRules
   DyLogCore DyLog DyLogHyp AtanSeries AtanIdent DyConstPi DyAtanTiny DyAtanCore DyAtan DyAsin
   MpfrRound NearF64 NearCells DyDriverNear DyAtanMidQ FastAtan FastAsin AtanPiConst.
-From Fushimi Require PiBounds PiTight AccAtan.
+From Fushimi Require PiBounds PiTight AccAtan AccAtanAsin.
 
 Open Scope Z_scope.
 
@@ -267,7 +268,9 @@ intros n a Hn Ha. exact (ev_atan_correct x n a Hn Fx Ha).
 Qed.
 
 (** [|x| > 1.0] is false on [asin_dom]; at [|x| < 2^-27], [x]
-    ([tn_odd]); and otherwise the loop. *)
+    ([tn_odd]); and otherwise the fast path, the accurate stage
+    ([AccAtanAsin.acc_asin_near_correct]), and the loop where they
+    decline. *)
 Theorem asin_near_correct :
   forall x v,
   is_finite x = true -> asin_dom (B2R x) -> DyadicAtan.asin_near_with ziv_near_strict x = Some v ->
@@ -286,6 +289,9 @@ destruct (lt (fabs x) DyadicAtan.tiny_asin) eqn:G2; cbv iota in H.
 destruct (DyadicAtan.fast_asin_near false x) eqn:F; cbv iota in H.
 { injection H as <-.
   exact (fast_asin_near_correct false x _ Fx (fast_asin_range x Fx G1 G2) F). }
+destruct (DyadicAtan.acc_asin_near x) as [[w|]|] eqn:A in H; [| | discriminate H];
+  cbv beta iota in H.
+{ injection H as <-. exact (AccAtanAsin.acc_asin_near_correct x w Fx A). }
 apply (ziv_near_strict_correct (DyadicAtan.ev_asin x) 2%nat); [|exact H].
 intros n a Hn Ha. exact (ev_asin_correct x n a Hn Fx Dx Ha).
 Qed.

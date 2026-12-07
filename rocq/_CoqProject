@@ -356,6 +356,7 @@ theories/AccAtanTables.v
 theories/AccAtanAngle.v
 theories/AccAtanFront.v
 theories/AccAtan.v
+theories/AccAtanAsin.v
 theories/DyPow.v
 theories/ExpQuadratic.v
 theories/PowFactor.v

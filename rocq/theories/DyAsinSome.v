@@ -4,7 +4,9 @@
     [acos_near] of [DyadicAtan] in [Model.v] return [Some] at every
     argument ([asin_dir_some], [asin_near_some], [acos_dir_some] and
     [acos_near_some]). Their rules return [Some], the fast path declines
-    with [None], and [ziv] and [ziv_near] return ([ziv_some] and
+    with [None], the accurate stage of asin returns at every finite [x]
+    ([AccAtanAsin.acc_asin_dir_some] and its form rounded to nearest),
+    and [ziv] and [ziv_near], where it declines, return ([ziv_some] and
     [ziv_near_some] of [DyNoPanic.v]), as [ev_asin] and [ev_acos] at a
     finite [x] with [|x| <= 1], the only arguments at which the drivers
     call them, return a valid enclosure at every level ([ev_asin_some]
@@ -22,7 +24,7 @@ From Fushimi Require Import Model Mpfr Limbs Elementary LogReal AtanReal DyRound
   DyLogCore DyLog DyLogHyp AtanSeries AtanIdent DyConstPi DyAtanTiny DyAtanCore DyAtan DyAsin
   DyConvNear DyNoPanic DyAtanEnclSome.
 (* [FastAsin] for [fast_acos_range]. *)
-From Fushimi Require FastAsin.
+From Fushimi Require FastAsin AccAtanAsin.
 
 Open Scope Z_scope.
 
@@ -190,7 +192,10 @@ destruct (gt (fabs x) DyadicExp.one) eqn:G1; [eexists; reflexivity|].
 destruct (as_dom x N G1) as (Fx & Dx).
 destruct (lt (fabs x) DyadicAtan.tiny_asin); [eexists; reflexivity|].
 destruct (DyadicAtan.fast_asin_dir false x up); [eexists; reflexivity|].
-apply ziv_some. intros n Hn. exact (ev_asin_some x n Hn Fx Dx).
+destruct (DyadicAtan.acc_asin_dir x up) as [[w|]|] eqn:A; cbv beta iota.
+- eexists; reflexivity.
+- apply ziv_some. intros n Hn. exact (ev_asin_some x n Hn Fx Dx).
+- exfalso. exact (AccAtanAsin.acc_asin_dir_some x up Fx A).
 Qed.
 
 Theorem asin_near_some : forall x, exists v, DyadicAtan.asin_near x = Some v.
@@ -201,7 +206,10 @@ destruct (gt (fabs x) DyadicExp.one) eqn:G1; [eexists; reflexivity|].
 destruct (as_dom x N G1) as (Fx & Dx).
 destruct (lt (fabs x) DyadicAtan.tiny_asin); [eexists; reflexivity|].
 destruct (DyadicAtan.fast_asin_near false x); [eexists; reflexivity|].
-apply ziv_near_some. intros n Hn. exact (ev_asin_some x n Hn Fx Dx).
+destruct (DyadicAtan.acc_asin_near x) as [[w|]|] eqn:A; cbv beta iota.
+- eexists; reflexivity.
+- apply ziv_near_some. intros n Hn. exact (ev_asin_some x n Hn Fx Dx).
+- exfalso. exact (AccAtanAsin.acc_asin_near_some x Fx A).
 Qed.
 
 Theorem acos_dir_some : forall x up, exists v, DyadicAtan.acos_dir x up = Some v.

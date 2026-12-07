@@ -1,4 +1,4 @@
-(** The core of the accurate stage of atan
+(** The core of the accurate stage of atan and asin
     ([src/dyadic/atan/acc.rs]): [DyadicAtan.acc_angle], bounds at 2^-190
     on atan(n / d) from atan(i / 64) of the table [ACC_ATAN] and atan u of
     the small quotient u = (64 n - i d) / (64 d + i n), and

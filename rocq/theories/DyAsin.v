@@ -1,8 +1,10 @@
 (** * asin and acos in the dyadic kernel
 
     [asin_dir] and [acos_dir] of [DyadicAtan] in [Model.v] apply the rule
-    of [DyAtanTiny.v] for a tiny [x] in [asin], and otherwise the driver
-    [ziv] to the enclosures of [ev_asin_correct] and [ev_acos_correct],
+    of [DyAtanTiny.v] for a tiny [x] in [asin], and otherwise the fast
+    path, for asin the accurate stage of [AccAtanAsin.v]
+    ([AccAtanAsin.acc_asin_dir_correct]), and the driver [ziv] where they
+    decline, to the enclosures of [ev_asin_correct] and [ev_acos_correct],
     from [asin_parts] of [DyAtanCore.v] at [|x|], [asin t + acos t = π/2],
     and the symmetries [asin(-t) = -asin t] and [acos(-t) = π - acos t].
     [asin_dir_post] and [acos_dir_post] prove, for any driver [z] in place
@@ -24,6 +26,7 @@ From Flocq Require Import Core.Core IEEE754.BinarySingleNaN.
 From Fushimi Require Import Model Mpfr Limbs Elementary LogReal AtanReal DyRound DyConv DyOps
   DyDriver DyGrow DyConst DyExpCore DyExpRules DyExp ExpReal DyHyp DyHypRules DyLogRules
   DyLogCore DyLog DyLogHyp AtanSeries AtanIdent DyConstPi DyAtanTiny DyAtanCore DyAtan FastAsin.
+From Fushimi Require AccAtanAsin.
 
 Open Scope Z_scope.
 
@@ -169,6 +172,9 @@ destruct (lt (fabs x) DyadicAtan.tiny_asin) eqn:G2; cbv iota in H.
 destruct (DyadicAtan.fast_asin_dir false x up) eqn:F; cbv iota in H.
 { injection H as <-. apply Hp.
   exact (fast_asin_dir_correct false x up _ Fx (fast_asin_range x Fx G1 G2) F). }
+destruct (DyadicAtan.acc_asin_dir x up) as [[w|]|] eqn:A in H; [| | discriminate H];
+  cbv beta iota in H.
+{ injection H as <-. apply Hp. exact (AccAtanAsin.acc_asin_dir_correct x up w Fx A). }
 apply (Hz (DyadicAtan.ev_asin x) up 2%nat); [|exact H].
 intros n a Hn Ha. exact (ev_asin_correct x n a Hn Fx Dx Ha).
 Qed.
@@ -193,7 +199,9 @@ intros x up v. unfold DyadicAtan.asin_dir, DyadicAtan.asin_dir_with.
 destruct (is_nan x); [exact (fun h => h)|].
 destruct (gt (fabs x) DyadicExp.one); [exact (fun h => h)|].
 destruct (lt (fabs x) DyadicAtan.tiny_asin); [exact (fun h => h)|].
-destruct (DyadicAtan.fast_asin_dir false x up); [exact (fun h => h) | apply ziv_strict_ziv].
+destruct (DyadicAtan.fast_asin_dir false x up); [exact (fun h => h)|].
+destruct (DyadicAtan.acc_asin_dir x up) as [[w|]|]; cbv beta iota;
+  [exact (fun h => h) | apply ziv_strict_ziv | exact (fun h => h)].
 Qed.
 
 (** [|x| > 1.0] is false on [acos_dom]. *)

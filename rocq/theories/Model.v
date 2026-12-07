@@ -5391,9 +5391,9 @@ Definition exact_div (fma : bool) (y x : f64) : option f64 :=
   let p := mul qs x in
   if eq p ys && eq (Generic.two_prod_err fma qs x p) zero then Some q else None.
 
-(** The accurate stage of [src/dyadic/atan/acc.rs], which [atan] tries
-    after the fast path and before [ziv], and its form rounded to nearest
-    before [ziv_near], as the drivers below do. Its
+(** The accurate stage of [src/dyadic/atan/acc.rs], which [atan] and
+    [asin] try after the fast path and before [ziv], and their forms
+    rounded to nearest before [ziv_near], as the drivers below do. Its
     [u128]s, [u64]s, [u32]s and [i64]s are [Z]s: the
     conversions that cannot change a value ([u128::from] of a [u64],
     [i64::from] of a [u32], [i as u128] of the [usize] [i], and [as u64]
@@ -5410,9 +5410,10 @@ Definition exact_div (fma : bool) (y x : f64) : option f64 :=
     [AccAtanArith.v] the arithmetic of pairs, [AccAtanPoly.v] the
     polynomial ([acc_q_correct] and [acc_q_atan]), [shr_pair] and
     [atan_small], [AccAtanAngle.v] [acc_angle] and [acc_turn],
-    [AccAtanFront.v] [acc_split], and [AccAtan.v] the rounding
-    ([to_dyadics], [round_dir] and [round_near]) and [acc_atan], with its
-    [_bounds], [_dir] and [_near].
+    [AccAtanFront.v] [acc_split] and [sqrt1m], [AccAtan.v] the rounding
+    ([to_dyadics], [round_dir] and [round_near]) and [acc_atan], and
+    [AccAtanAsin.v] [acc_asin], each with its [_bounds], [_dir] and
+    [_near].
 
     [type Pair = (u128, u128)], the 256-bit integer hi 2^128 + lo as
     [(hi, lo)], and [type Bounds = (u128, u128, i64)]. *)
@@ -5695,10 +5696,51 @@ Definition round_near (bounds : option (Dyadic.dyadic * Dyadic.dyadic)) : option
 (** [fn split(t: f64) -> (u128, i64)] of [acc.rs], named [acc_split] as
     [split] is that of [atan.rs] above, where [b & ((1 << 52) - 1) | 1 <<
     52] is [Z.lor (Z.land b (2 ^ 52 - 1)) (2 ^ 52)]. [AccAtanFront.v]
-    proves it ([acc_split_correct]). *)
+    proves it ([acc_split_correct] and [acc_split_unit]). *)
 Definition acc_split (t : f64) : Z * Z :=
   let b := to_bits t in
   (Z.lor (Z.land b (2 ^ 52 - 1)) (2 ^ 52), 1075 - Z.shiftr b 52).
+
+(** The loop [for _ in 0..2] of [sqrt1m], run [n] times, where [2.0 * s
+    as f64] is [mul DyadicExp.two (of_u128 s)], [as u128] is [to_u128],
+    and [s.checked_sub(c)] and [s.checked_add(c)] are [checked_u 128]. *)
+Fixpoint sqrt1m_loop (n : nat) (w : Pair) (s : Z) : option Z :=
+  match n with
+  | O => Some s
+  | S j =>
+      let p := Wide.mul_wide s s in
+      let '(neg, r) :=
+        if pair_lt w p then (true, pair_f64 (sub_pair p w)) else (false, pair_f64 (sub_pair w p)) in
+      let c := to_u128 (div r (mul DyadicExp.two (of_u128 s))) in
+      let* s := if neg then checked_u 128 (s - c) else checked_u 128 (s + c) in
+      sqrt1m_loop j w s
+  end.
+
+(** [fn sqrt1m(m: u128, k: i64) -> Option<Bounds>], where
+    [u32::try_from(k).ok().filter(|&k| k <= 126)] is [Some k] for [k] from
+    0 to 126 and [None] otherwise, [pair_f64(w).sqrt()] is [fsqrt
+    (pair_f64 w)], [s.checked_add(1)] and [s.checked_add(2)] are
+    [checked_u 128], the [&&], whose right side is not evaluated where its
+    left is false, is [&&] of [bool]s, and [return failed()] is [None].
+    [AccAtanFront.v] proves it ([sqrt1m_correct]). *)
+Definition sqrt1m (m k : Z) : option Bounds :=
+  let* k := if (0 <=? k) && (k <=? 126) then Some k else None in
+  let w := sub_pair (shl_pair (0, 1) (2 * k)) (Wide.mul_wide m m) in
+  let h := (254 - bit_len w) / 2 in
+  let w := shl_pair w (2 * h) in
+  let s := to_u128 (fsqrt (pair_f64 w)) in
+  let* s := sqrt1m_loop 2 w s in
+  let sq := fun s => Wide.mul_wide s s in
+  let* s1 := checked_u 128 (s + 1) in
+  let* s2 := checked_u 128 (s + 2) in
+  let* rl :=
+    if pair_le (sq s) w then
+      if pair_le w (sq s1) then Some s
+      else if pair_le w (sq s2) then Some s1
+      else None
+    else if negb (s =? 0) && pair_le (sq (s - 1)) w then Some (s - 1)
+    else None in
+  Some (rl, rl + 1, - (k + h)).
 
 (** [pub(super) fn acc_atan(x: f64) -> Option<(Pair, Pair, bool)>], where
     [(TINY_ASIN..HUGE_ATAN).contains(&t)] is [le tiny_asin t && lt t
@@ -5741,6 +5783,46 @@ Definition acc_atan_near (x : f64) : option (option f64) :=
   let* b := acc_atan_bounds x in
   round_near b.
 
+(** [pub(super) fn acc_asin(x: f64) -> Option<(Pair, Pair, bool)>], as
+    [acc_atan], where [1.0 - t] and [1.0 + t] are [sub DyadicExp.one t]
+    and [add DyadicExp.one t], and [ASIN_S] is [asin_s]. *)
+Definition acc_asin (x : f64) : option (Pair * Pair * bool) :=
+  let t := fabs x in
+  if negb (le tiny_asin t && lt t DyadicExp.one) then None else
+  let '(m, k) := acc_split t in
+  let tb := (Z.shiftl m 75, Z.shiftl m 75, - k - 75) in
+  let* r := sqrt1m m k in
+  let rf := fsqrt (mul (sub DyadicExp.one t) (add DyadicExp.one t)) in
+  let* a :=
+    if le t asin_s then
+      let* a := acc_angle tb r (div t rf) in Some (acc_turn 0 false a)
+    else
+      let* a := acc_angle r tb (div rf t) in Some (acc_turn 1 true a) in
+  Some (fst a, snd a, lt x zero).
+
+(** [fn acc_asin_bounds(x: f64) -> Option<(Dyadic<2>, Dyadic<2>)>], as
+    [acc_atan_bounds]. *)
+Definition acc_asin_bounds (x : f64) : option (option (Dyadic.dyadic * Dyadic.dyadic)) :=
+  match acc_asin x with
+  | None => Some None
+  | Some (rl, rh, neg) =>
+      let* b := to_dyadics neg (rl, rh) in
+      Some (Some b)
+  end.
+
+(** [pub(super) fn acc_asin_dir(x: f64, up: bool) -> Option<f64>] and
+    [pub(super) fn acc_asin_near(x: f64) -> Option<f64>], as
+    [acc_atan_dir] and [acc_atan_near]. [AccAtanAsin.v] proves them, with
+    [acc_asin] and [acc_asin_bounds] ([acc_asin_bounds_correct],
+    [acc_asin_dir_correct] and the others). *)
+Definition acc_asin_dir (x : f64) (up : bool) : option (option f64) :=
+  let* b := acc_asin_bounds x in
+  round_dir b up.
+
+Definition acc_asin_near (x : f64) : option (option f64) :=
+  let* b := acc_asin_bounds x in
+  round_near b.
+
 (** The first level of [ziv] and [ziv_near] for [acos]: [fn acos_start(x:
     f64) -> usize], where [x != 1.0] is [negb (eq x DyadicExp.one)] and
     [usize::from(b)] of a [bool] [b] is [Nat.b2n b]. [atan] and [asin]
@@ -5757,14 +5839,15 @@ Definition acos_start (x : f64) : nat := 1 + Nat.b2n (negb (eq x DyadicExp.one))
 
     [atan], [asin], [acos] and [atan2] try the fast path after their rules
     and before [ziv], and their forms rounded to nearest before
-    [ziv_near]; [atan] then tries the accurate stage ([acc_atan_dir] and
-    [acc_atan_near] above), and calls [ziv] where it declines. The fast path takes [FMA] as an argument, which the
+    [ziv_near]; [atan] and [asin] then try the accurate stage
+    ([acc_atan_dir] and the others above), and call [ziv] where it
+    declines. The fast path takes [FMA] as an argument, which the
     entries of the file pick as in [DyadicExp] (the section [Driver]), and
     the functions below pass [false]:
     [FastAtan.fast_atan_dir_fma], [FastAsin.fast_asin_dir_fma] and the
     others show that [true] gives the same result at every argument that
-    reaches it. The arm of the stage uses [AccAtan.v]
-    ([AccAtan.acc_atan_dir_correct]).
+    reaches it. The arm of the stage uses [AccAtan.v] and [AccAtanAsin.v]
+    ([AccAtan.acc_atan_dir_correct] and the others).
 
     [DyAtanSome.v] and [DyAsinSome.v] show that [atan_dir], [atan_near],
     [atan2_dir], [atan2_near], [asin_dir], [asin_near], [acos_dir] and
@@ -5862,12 +5945,19 @@ Definition atan_dir_with (x : f64) (up : bool) : option f64 :=
   else match fast_atan_dir false x up with Some r => Some r | None => atan_slow_dir_with x up end.
 
 (** [pub(crate) fn asin(x: f64, up: bool) -> f64], with [asin_dir] as
-    [atan_dir] in [atan]. *)
+    [atan_dir] in [atan], where the accurate stage and [ziv] are in the
+    body, not in a function of their own. *)
 Definition asin_dir_with (x : f64) (up : bool) : option f64 :=
   if is_nan x then Some x
   else if gt (fabs x) DyadicExp.one then Some B754_nan
   else if lt (fabs x) tiny_asin then Some (DyadicExp.away x up)
-  else match fast_asin_dir false x up with Some r => Some r | None => ziv (ev_asin x) up 2 end.
+  else
+    match fast_asin_dir false x up with
+    | Some r => Some r
+    | None =>
+        let* r := acc_asin_dir x up in
+        match r with Some v => Some v | None => ziv (ev_asin x) up 2 end
+    end.
 
 (** [pub(crate) fn acos(x: f64, up: bool) -> f64], with [acos_dir] as
     [atan_dir] in [atan]. *)
@@ -5917,8 +6007,8 @@ Definition atan2_dir := atan2_dir_with Dyadic.ziv.
 (** The functions of the file rounded to nearest, with [ziv_near] a
     parameter, as in [DyadicExp]. [midpoint_quotient] and [tiny_quotient],
     which do not use [ziv], are those of [Driver]. [DyAtanNear.v] proves
-    them, with [AccAtan.v] for the arm of the accurate stage
-    ([AccAtan.acc_atan_near_correct]). *)
+    them, with [AccAtan.v] and [AccAtanAsin.v] for the arm of the
+    accurate stage ([AccAtan.acc_atan_near_correct] and the others). *)
 Section DriverNear.
 Variable ziv_near : (nat -> option Dyadic.encl) -> nat -> option f64.
 
@@ -5942,12 +6032,19 @@ Definition atan_near_with (x : f64) : option f64 :=
   else if lt (fabs x) DyadicExp.tiny_near then Some x
   else match fast_atan_near false x with Some r => Some r | None => atan_slow_near_with x end.
 
-(** [pub(crate) fn asin_near(x: f64) -> f64] *)
+(** [pub(crate) fn asin_near(x: f64) -> f64], where the accurate stage
+    and [ziv_near] are in the body, as in [asin_dir_with]. *)
 Definition asin_near_with (x : f64) : option f64 :=
   if is_nan x then Some x
   else if gt (fabs x) DyadicExp.one then Some B754_nan
   else if lt (fabs x) tiny_asin then Some x
-  else match fast_asin_near false x with Some r => Some r | None => ziv_near (ev_asin x) 2 end.
+  else
+    match fast_asin_near false x with
+    | Some r => Some r
+    | None =>
+        let* r := acc_asin_near x in
+        match r with Some v => Some v | None => ziv_near (ev_asin x) 2 end
+    end.
 
 (** [pub(crate) fn acos_near(x: f64) -> f64] *)
 Definition acos_near_with (x : f64) : option f64 :=

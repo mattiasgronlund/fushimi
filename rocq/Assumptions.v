@@ -89,7 +89,8 @@ From Fushimi Require FastDdSqrt FastLogDd AsinhTaylor FastAhypOdd FastAhypNear1 
 From Fushimi Require FastAtanTables FastAtanPoly FastAtanCore FastAtan AsinSeries FastAsinTable
   FastAsinPolyGappa FastAsinPolyTail FastAsinPolyRed FastAsinPolyB FastAsinPoly FastAsin AtanExactDiv
   AtanPiConst FastAtanIndex FastAsinIndex.
-From Fushimi Require AccAtanArith AccAtanTables AccAtanPoly AccAtanAngle AccAtanFront AccAtan.
+From Fushimi Require AccAtanArith AccAtanTables AccAtanPoly AccAtanAngle AccAtanFront AccAtan
+  AccAtanAsin.
 From Fushimi Require FastRoundSubBits FastRoundSubCommon FastRoundSub FastRoundWide FastRoundWideErr
   FastExpEdge FastExpByEdge.
 From Fushimi Require KahanMcDonald DyTrigPos SideTight SideTheorems DyPointSide.
@@ -704,6 +705,8 @@ Definition printed := (
   @AccAtanAngle.acc_angle_correct,
   @AccAtanAngle.acc_turn_correct,
   @AccAtanFront.acc_split_correct,
+  @AccAtanFront.acc_split_unit,
+  @AccAtanFront.sqrt1m_correct,
   @AccAtan.to_dyadics_correct,
   @AccAtan.round_dir_correct,
   @AccAtan.round_near_correct,
@@ -714,6 +717,11 @@ Definition printed := (
   @AccAtan.acc_atan_near_correct,
   @AccAtan.acc_atan_dir_some,
   @AccAtan.acc_atan_near_some,
+  @AccAtanAsin.acc_asin_bounds_correct,
+  @AccAtanAsin.acc_asin_dir_correct,
+  @AccAtanAsin.acc_asin_near_correct,
+  @AccAtanAsin.acc_asin_dir_some,
+  @AccAtanAsin.acc_asin_near_some,
   @DyExpRules.near_one_fma_eq,
   @DyExp.exp_dir_correct,
   @DyExp.exp_dir_side,

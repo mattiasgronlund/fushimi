@@ -1,8 +1,8 @@
 // Operations on unsigned integers of 128 bits and their products of 256 bits, as pairs (hi, lo)
 // of `u128`s for hi 2^128 + lo, rounded down or up where they drop bits: the arithmetic of the
-// accurate phase of x^y in `src/dyadic/pow/acc.rs` and of the accurate stage of atan in
-// `src/dyadic/atan/acc.rs`, which compute lower and upper bounds in integers at fixed powers
-// of 2.
+// accurate phase of x^y in `src/dyadic/pow/acc.rs` and of the accurate stage of atan and
+// asin in `src/dyadic/atan/acc.rs`, which compute lower and upper bounds in integers at fixed
+// powers of 2.
 //
 // `rocq/theories/Model.v` transcribes each constant and function of this file in its module
 // `Wide`, so it has to be updated along with them. The comment on each names its transcription
@@ -18,8 +18,9 @@ const M64: u128 = u64::MAX as u128;
 // `rocq/theories/Model.v` transcribes it (`Wide.mul_wide`) for the proofs of
 // `mul_wide_correct`, `mul_dn_correct` and `mul_up_correct` in `rocq/theories/AccPowArith.v`,
 // `term_bounds` and `acc_t_correct` in `rocq/theories/AccPowLn.v`, `acc_exp_correct` in
-// `rocq/theories/AccPowExp.v`, `mul_wide_pair` in `rocq/theories/AccAtanArith.v` and
-// `atan_small_correct` in `rocq/theories/AccAtanPoly.v`.
+// `rocq/theories/AccPowExp.v`, `mul_wide_pair` in `rocq/theories/AccAtanArith.v`,
+// `atan_small_correct` in `rocq/theories/AccAtanPoly.v` and `sqrt1m_correct` in
+// `rocq/theories/AccAtanFront.v`.
 #[inline(always)]
 pub(super) fn mul_wide(a: u128, b: u128) -> (u128, u128) {
     let (a0, a1, b0, b1) = (a & M64, a >> 64, b & M64, b >> 64);
