@@ -4507,17 +4507,20 @@ Definition three_quarters : f64 := from_bits 0x3fe8000000000000.
 (** [NO_HALVE] = 2^-3. *)
 Definition no_halve : f64 := from_bits 0x3fc0000000000000.
 
-(** [fn terms<N>(z: &Encl<N>) -> u64], where [-bits - z.hi.exp], which
-    is positive there, and [64 * N as u64 + 3 + e], which is below
-    [2^64], are computed without a check. The [u64] [/] is [Z.div],
-    whose quotient by 0 is 0 where the Rust panics; the divisor [e] is
-    above 0 ([DyAtanEnclSome.terms_div_pos]). *)
+(** [fn terms<N>(z: &Encl<N>) -> u64], where [N == 1] is [Nat.eqb n 1],
+    and [-bits - z.hi.exp], which is positive there, and [64 * N as u64
+    + 3 + e] and [64 * N as u64 - 1 + e], which are below [2^64], are
+    computed without a check. The [u64] [/] is [Z.div], whose
+    quotient by 0 is 0 where the Rust panics; the divisor [e] is above 0
+    ([DyAtanEnclSome.terms_div_pos]). *)
 Definition terms (n : nat) (z : Dyadic.encl) : Z :=
+  let cap := if Nat.eqb n 1 then 16 else 14 * Z.of_nat n in
   if Dyadic.is_zero n (Dyadic.en_hi z) then 1
-  else if - (64 * Z.of_nat n) <=? Dyadic.dy_exp (Dyadic.en_hi z) then 14 * Z.of_nat n + 2
+  else if - (64 * Z.of_nat n) <=? Dyadic.dy_exp (Dyadic.en_hi z) then cap
   else
     let e := - (64 * Z.of_nat n) - Dyadic.dy_exp (Dyadic.en_hi z) in
-    Z.min (14 * Z.of_nat n + 2) ((64 * Z.of_nat n + 3 + e) / e).
+    if Nat.eqb n 1 then Z.min cap ((64 * Z.of_nat n + 3 + e) / e)
+    else Z.min cap ((64 * Z.of_nat n - 1 + e) / e).
 
 (** The loop [for k in (0..n).rev() { t =
     one.div_u64(2 * k + 1).sub(&z.mul(&t)) }] of [series], for [k]

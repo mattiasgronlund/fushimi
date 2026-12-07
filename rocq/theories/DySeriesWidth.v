@@ -57,11 +57,11 @@ apply (Rle_trans _ _ _ (eps_le n Hn)).
 change (/ 1048576)%R with (bpow radix2 (-20)). apply bpow_le. lia.
 Qed.
 
-(** [2^(-dprec n - 4) = eps n / 32] *)
-Lemma sw_bpow_eps : forall n, bpow radix2 (- dprec n - 4) = (/ 32 * eps n)%R.
+(** [2^(-dprec n) = eps n / 2] *)
+Lemma sw_bpow_eps : forall n, bpow radix2 (- dprec n) = (/ 2 * eps n)%R.
 Proof.
-intros n. unfold eps. replace (1 - dprec n) with (5 + (- dprec n - 4)) by ring.
-rewrite bpow_plus. change (bpow radix2 5) with 32%R. field.
+intros n. unfold eps. replace (1 - dprec n) with (1 + (- dprec n)) by ring.
+rewrite bpow_plus. change (bpow radix2 1) with 2%R. field.
 Qed.
 
 Lemma sw_amax_nonneg : forall a, (0 <= amax a)%R.
@@ -127,23 +127,46 @@ Qed.
 
 (** ** The number of terms
 
-    For [0 <= hi z <= 1/24], [hi z ^ terms n z <= 2^(-dprec n - 4)]. If
-    [hi z] is 0, it is 1 term. [hi z] has an exponent below [-64 n], as
+    For [0 <= hi z <= 1/24], [hi z ^ terms n z <= 2^(-dprec n)]. If [hi
+    z] is 0, it is 1 term. [hi z] has an exponent below [-64 n], as
     otherwise [hi z >= 1/2]. With [e = -64 n - exp (hi z)], [hi z <
-    2^-e]: [14 n + 2] terms give at most [24^-(14 n + 2)], and [24^14 >
-    2^64], [24^2 > 2^4]; and [(64 n + 3 + e) / e] terms give at most
-    [2^-(64 n + 4)], as the quotient times [e] exceeds [64 n + 3]. *)
+    2^-e]: the cap, [14 n] terms, or 16 at [n = 1], gives at most
+    [24^-(14 n)], and [24^14 > 2^64]; and [(64 n - 1 + e) / e] terms, or
+    [(64 n + 3 + e) / e] at [n = 1], give at most [2^-(64 n)], as the
+    quotient times [e] is at least [64 n]. *)
 Lemma sw_terms :
   forall n z,
   level_ok n -> encl_ok n z -> (0 <= hi_R z <= / 24)%R ->
-  (hi_R z ^ Z.to_nat (DyadicAtan.terms n z) <= bpow radix2 (- dprec n - 4))%R.
+  (hi_R z ^ Z.to_nat (DyadicAtan.terms n z) <= bpow radix2 (- dprec n))%R.
 Proof.
 intros n z Hn (_ & Hhi & _) Hh. unfold hi_R in *. unfold DyadicAtan.terms. cbv zeta.
-pose proof (bpow_gt_0 radix2 (- dprec n - 4)) as Hb.
+pose proof (bpow_gt_0 radix2 (- dprec n)) as Hb.
 destruct (Dyadic.is_zero n (Dyadic.en_hi z)) eqn:Z0.
 { rewrite (is_zero_R n _ Hn Hhi Z0). change (Z.to_nat 1) with 1%nat. rewrite pow_1. lra. }
 destruct (dy_cases n _ Hn Hhi) as [(Z1 & _) | (_ & _ & Hmag)]; [congruence |].
 rewrite Rabs_pos_eq in Hmag by lra.
+set (x := Dyadic.dy_R (Dyadic.en_hi z)) in *.
+(* The cap: [x^14 <= 2^-64], so [x^(14 n) <= 2^-(64 n)], and at [n = 1]
+   [x^16 <= x^14] as [x^2 <= 1]. *)
+assert (H14 : (x ^ 14 <= bpow radix2 (-64))%R).
+{ apply Rle_trans with ((/ 24) ^ 14)%R; [apply pow_incr; lra |].
+  rewrite pow_inv. change (bpow radix2 (-64)) with (/ IZR (Z.pow_pos 2 64))%R.
+  apply Rinv_le_contravar; [apply IZR_lt; reflexivity |].
+  rewrite pow_IZR. apply IZR_le. apply Z.leb_le. vm_compute. reflexivity. }
+set (cap := if Nat.eqb n 1 then 16 else 14 * Z.of_nat n).
+assert (Hcap : (x ^ Z.to_nat cap <= bpow radix2 (- dprec n))%R).
+{ unfold cap. destruct (Nat.eqb_spec n 1) as [-> | N1].
+  - change (Z.to_nat 16) with (14 + 2)%nat. rewrite pow_add.
+    change (- dprec 1) with (-64).
+    assert (H2 : (x ^ 2 <= 1)%R) by (cbn [pow]; nra).
+    assert (H0 : (0 <= x ^ 14)%R) by (apply pow_le; lra).
+    apply Rle_trans with (x ^ 14 * 1)%R; [apply Rmult_le_compat_l; assumption | lra].
+  - replace (Z.to_nat (14 * Z.of_nat n)) with (14 * n)%nat by lia.
+    rewrite pow_mult.
+    replace (- dprec n) with (-64 * Z.of_nat n) by (unfold dprec; ring).
+    rewrite <- sw_bpow_pow.
+    apply pow_incr. split; [apply pow_le; lra | exact H14]. }
+clearbody cap.
 destruct (Z.leb_spec (- (64 * Z.of_nat n)) (Dyadic.dy_exp (Dyadic.en_hi z))) as [Hle | Hlt].
 { exfalso.
   assert (Hb2 : (bpow radix2 (-1) <= bpow radix2 (Dyadic.dy_exp (Dyadic.en_hi z) + dprec n - 1))%R)
@@ -151,33 +174,21 @@ destruct (Z.leb_spec (- (64 * Z.of_nat n)) (Dyadic.dy_exp (Dyadic.en_hi z))) as 
   change (bpow radix2 (-1)) with (/ 2)%R in Hb2. lra. }
 set (e := - (64 * Z.of_nat n) - Dyadic.dy_exp (Dyadic.en_hi z)).
 assert (He : 0 < e) by (unfold e; lia).
-assert (Hlt2 : (Dyadic.dy_R (Dyadic.en_hi z) < bpow radix2 (- e))%R).
+assert (Hlt2 : (x < bpow radix2 (- e))%R).
 { replace (- e) with (Dyadic.dy_exp (Dyadic.en_hi z) + dprec n) by (unfold e, dprec; ring).
   lra. }
-destruct (Z.min_spec (14 * Z.of_nat n + 2) ((64 * Z.of_nat n + 3 + e) / e))
-  as [(_ & ->) | (_ & ->)].
-- replace (Z.to_nat (14 * Z.of_nat n + 2)) with (14 * n + 2)%nat by lia.
-  rewrite pow_add, pow_mult.
-  assert (H24 : ((/ 24) ^ 14 <= bpow radix2 (-64))%R).
-  { rewrite pow_inv. change (bpow radix2 (-64)) with (/ IZR (Z.pow_pos 2 64))%R.
-    apply Rinv_le_contravar; [apply IZR_lt; reflexivity |].
-    rewrite pow_IZR. apply IZR_le. apply Z.leb_le. vm_compute. reflexivity. }
-  assert (H14 : (Dyadic.dy_R (Dyadic.en_hi z) ^ 14 <= bpow radix2 (-64))%R).
-  { apply Rle_trans with ((/ 24) ^ 14)%R; [apply pow_incr; lra | exact H24]. }
-  assert (H2 : (Dyadic.dy_R (Dyadic.en_hi z) ^ 2 <= bpow radix2 (-4))%R).
-  { apply Rle_trans with ((/ 24) ^ 2)%R; [apply pow_incr; lra |].
-    change (bpow radix2 (-4)) with (/ 16)%R. cbn [pow]. lra. }
-  replace (- dprec n - 4) with (-64 * Z.of_nat n + -4) by (unfold dprec; ring).
-  rewrite bpow_plus, <- sw_bpow_pow.
-  apply Rmult_le_compat; [apply pow_le, pow_le; lra | apply pow_le; lra | | exact H2].
-  apply pow_incr. split; [apply pow_le; lra | exact H14].
-- set (q := (64 * Z.of_nat n + 3 + e) / e).
+(* A quotient [q] with [e q >= 64 n]. *)
+assert (Hq : forall c, 64 * Z.of_nat n - 1 <= c ->
+  (x ^ Z.to_nat (Z.min cap ((c + e) / e)) <= bpow radix2 (- dprec n))%R).
+{ intros c Hc. destruct (Z.min_spec cap ((c + e) / e)) as [(_ & ->) | (_ & ->)]; [exact Hcap |].
+  set (q := (c + e) / e).
   assert (Hq0 : 0 <= q) by (apply Z.div_pos; lia).
-  assert (Hq : 64 * Z.of_nat n + 4 <= e * q).
-  { pose proof (Z.div_mod (64 * Z.of_nat n + 3 + e) e ltac:(lia)) as D.
-    pose proof (Z.mod_pos_bound (64 * Z.of_nat n + 3 + e) e He) as Mo. fold q in D. lia. }
+  assert (Hqe : 64 * Z.of_nat n <= e * q).
+  { pose proof (Z.div_mod (c + e) e ltac:(lia)) as D.
+    pose proof (Z.mod_pos_bound (c + e) e He) as Mo. fold q in D. lia. }
   apply Rle_trans with (bpow radix2 (- e) ^ Z.to_nat q)%R; [apply pow_incr; lra |].
-  rewrite sw_bpow_pow, Z2Nat.id by exact Hq0. apply bpow_le. unfold dprec. nia.
+  rewrite sw_bpow_pow, Z2Nat.id by exact Hq0. apply bpow_le. unfold dprec. nia. }
+destruct (Nat.eqb n 1); apply Hq; lia.
 Qed.
 
 (** ** The loop of [series]
@@ -299,8 +310,8 @@ Qed.
     ([sw_sqr_amax]) and [wid z <= 2 amax v wid v + 2 amax v^2 eps]. The
     start [[0, RU(1/(2K + 1))]] has width and [amax] at most [1 + eps],
     so after the [K] steps of the loop ([sw_loop], [sw_terms]) [amax t <=
-    21/20] and [wid t <= 24/23 (21/20 wid z + 21/5 eps) + eps / 16]. Then
-    [c = v t] has [wid c <= 1.142 wid v + 6.64 amax v eps] and [amax c <=
+    21/20] and [wid t <= 24/23 (21/20 wid z + 21/5 eps) + eps]. Then [c =
+    v t] has [wid c <= 1.142 wid v + 7.58 amax v eps] and [amax c <=
     21/20 (1 + eps) amax v]. The exponents are bounded as in
     [series_correct]. *)
 Lemma series_width :
@@ -387,10 +398,10 @@ assert (Ha : (0 <= amax z <= / 24)%R) by (rewrite Haz; lra).
 destruct (sw_loop n one_e z _ Hn Ho HoE Hwo Hao Hz HzE HEz Ha _ t0 _ t (Dyadic.dy_R hi)
   Ht0 Ht0E HE0 HEb Hat0 Hwt0 Et) as (Ht & HtE & Hat & Hwt).
 rewrite Haz in Hwt.
-(* What is left of the start is at most [eps / 16]. *)
-assert (HP : (hi_R z ^ Z.to_nat K * Dyadic.dy_R hi <= / 32 * eps n * 2)%R).
+(* What is left of the start is at most [eps]. *)
+assert (HP : (hi_R z ^ Z.to_nat K * Dyadic.dy_R hi <= / 2 * eps n * 2)%R).
 { apply Rmult_le_compat; [apply pow_le; lra | lra | exact HK | lra]. }
-assert (Hwt' : (wid t <= 24 / 23 * (21 / 20 * wid z + 21 / 5 * eps n) + / 16 * eps n)%R)
+assert (Hwt' : (wid t <= 24 / 23 * (21 / 20 * wid z + 21 / 5 * eps n) + eps n)%R)
   by lra.
 (* [c = v t] *)
 rewrite Z2Nat.id in HtE by lia.
@@ -401,7 +412,7 @@ pose proof (encl_mul_amax n v t c Hn Hv Ht Sv St H) as Ac.
 pose proof (sw_amax_nonneg t) as Hs0.
 assert (P1 : (wid v * amax t <= wid v * (21 / 20))%R) by (apply Rmult_le_compat_l; lra).
 assert (P2 : (amax v * wid t <=
-              amax v * (24 / 23 * (21 / 20 * wid z + 21 / 5 * eps n) + / 16 * eps n))%R)
+              amax v * (24 / 23 * (21 / 20 * wid z + 21 / 5 * eps n) + eps n))%R)
   by (apply Rmult_le_compat_l; lra).
 assert (P3 : (amax v * wid z <=
               amax v * (wid v * amax v + amax v * wid v + 2 * (amax v * amax v) * eps n))%R)

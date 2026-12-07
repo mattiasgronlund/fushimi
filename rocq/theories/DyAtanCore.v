@@ -71,17 +71,24 @@ intros n x y Hn Hx Hy H. unfold DyadicExp.dy_gt in H. rewrite (cmp_correct n _ _
 destruct (Rcompare_spec (Dyadic.dy_R x) (Dyadic.dy_R y)); [discriminate H | discriminate H | lra].
 Qed.
 
-(** [terms n z] is 1, [14 n + 2], or the smaller of [14 n + 2] and a
-    quotient of positive numbers, so it lies in [[0, 14 * 64 + 2]]. *)
+(** [terms n z] is 1, its cap [14 n] (16 at [n = 1]), or the smaller of
+    the cap and a quotient of positive numbers, so it lies in [[0, 14 *
+    64]], and so in [[0, 898]]. *)
 Lemma ac_terms : forall n z, level_ok n -> 0 <= DyadicAtan.terms n z <= 898.
 Proof.
 intros n z Hn. unfold level_ok in Hn. unfold DyadicAtan.terms. cbv zeta.
+assert (Hc : 0 <= (if Nat.eqb n 1 then 16 else 14 * Z.of_nat n) <= 896)
+  by (destruct (Nat.eqb n 1); lia).
+revert Hc. generalize (if Nat.eqb n 1 then 16 else 14 * Z.of_nat n). intros cap Hc.
 destruct (Dyadic.is_zero n (Dyadic.en_hi z)); [lia|].
 destruct (Z.leb_spec (- (64 * Z.of_nat n)) (Dyadic.dy_exp (Dyadic.en_hi z))); [lia|].
 set (e := - (64 * Z.of_nat n) - Dyadic.dy_exp (Dyadic.en_hi z)).
 assert (He : 0 < e) by (unfold e; lia).
-assert (Hq : 0 <= (64 * Z.of_nat n + 3 + e) / e) by (apply Z.div_pos; lia).
-revert Hq. generalize ((64 * Z.of_nat n + 3 + e) / e). intros q Hq. lia.
+destruct (Nat.eqb n 1).
+- assert (Hq : 0 <= (64 * Z.of_nat n + 3 + e) / e) by (apply Z.div_pos; lia).
+  revert Hq. generalize ((64 * Z.of_nat n + 3 + e) / e). intros q Hq. lia.
+- assert (Hq : 0 <= (64 * Z.of_nat n - 1 + e) / e) by (apply Z.div_pos; lia).
+  revert Hq. generalize ((64 * Z.of_nat n - 1 + e) / e). intros q Hq. lia.
 Qed.
 
 (** ** The loop of [series]
