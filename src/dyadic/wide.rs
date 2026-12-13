@@ -36,8 +36,9 @@ pub(super) fn mul_wide(a: u128, b: u128) -> (u128, u128) {
 // s < 0 it is the exact (hi 2^128 + lo) 2^-s. `rocq/theories/Model.v` transcribes it
 // (`Wide.shr_dn`) for the proofs of `shr_dn_correct` and `shr_up_correct` in
 // `rocq/theories/AccPowArith.v`, `term_bounds` and `acc_t_correct` in
-// `rocq/theories/AccPowLn.v`, `to_bounds_correct` in `rocq/theories/AccAtanArith.v` and
-// `atan_small_correct` in `rocq/theories/AccAtanPoly.v`.
+// `rocq/theories/AccPowLn.v`, `to_bounds_correct` in `rocq/theories/AccAtanArith.v`,
+// `atan_small_correct` in `rocq/theories/AccAtanPoly.v` and `pair_dyadic_correct` in
+// `rocq/theories/AccAtan.v` (through its `Local` lemma `shr_top`).
 #[inline(always)]
 pub(super) fn shr_dn((hi, lo): (u128, u128), s: i64) -> Option<u128> {
     if s >= 256 {
@@ -69,7 +70,8 @@ pub(super) fn shr_dn((hi, lo): (u128, u128), s: i64) -> Option<u128> {
 // `shr_dn` plus 1 where a bit that it drops is set. `rocq/theories/Model.v` transcribes it
 // (`Wide.shr_up`) for the proofs of `shr_up_correct` in `rocq/theories/AccPowArith.v`,
 // `term_bounds` and `acc_t_correct` in `rocq/theories/AccPowLn.v`, `to_bounds_correct` in
-// `rocq/theories/AccAtanArith.v` and `atan_small_correct` in `rocq/theories/AccAtanPoly.v`.
+// `rocq/theories/AccAtanArith.v`, `atan_small_correct` in `rocq/theories/AccAtanPoly.v` and
+// `pair_dyadic_correct` in `rocq/theories/AccAtan.v` (through its `Local` lemma `shr_top`).
 #[inline(always)]
 pub(super) fn shr_up((hi, lo): (u128, u128), s: i64) -> Option<u128> {
     let q = shr_dn((hi, lo), s)?;

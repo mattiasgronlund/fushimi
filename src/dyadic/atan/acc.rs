@@ -23,7 +23,16 @@
 // call, built for haswell and for x86-64, with and without an FMA (cachegrind chase=no,
 // 2026-12-07, against 98ae70b6, where `ziv` settled these calls at 2 limbs). The code of that
 // crate grew by 76,456 bytes of `.text` and 1,784 of `.rodata`, 1,560 of them the table
-// `ACC_ATAN`, of 65 entries of 24 bytes.
+// `ACC_ATAN`, of 65 entries of 24 bytes. Then `pair_dyadic`, in place of `round::<2>` for the
+// `Dyadic<2>`s of the bounds, took the calls of atan from 449.27 to 430.72 instructions per
+// call to nearest, and from 646.12 and 726.45 to 617.77 and 698.10 toward -∞ and +∞, those of
+// asin from 1,086.70 to 1,051.30, and from 2,075.39 and 2,074.38 to 2,012.99 and 2,011.98, and
+// those of acos from 1,717.37 to 1,663.61, and from 1,434.81 and 1,434.62 to 1,388.95 and
+// 1,388.77, or 3.0 to 4.4 % fewer, with 3.0 to 10.1 fewer conditional branches per call, and
+// no other set of arguments of the four functions took more instructions or conditional
+// branches, to 0.01 per call, built for haswell and for x86-64, with and without an FMA
+// (cachegrind chase=no, 2026-12-13, against 59d11120). The code of that crate grew by 7,408
+// bytes of `.text`.
 //
 // Each function is K π/2 ± atan(n / d) up to its sign, for n, d >= 0 that its front end gives
 // (`acc_atan`, `acc_asin` and `acc_acos`): n / d = t or 1 / t with t = |x| for atan, and t / r
@@ -53,17 +62,18 @@
 // `bit_len`, `to_bounds`, `quot_dn` and `quot_up`; `rocq/theories/AccAtanPoly.v` `shr_pair`,
 // `atan_small` and the polynomial `acc_q` (`acc_q_correct` and `acc_q_atan`);
 // `rocq/theories/AccAtanAngle.v` `acc_angle` and `acc_turn`; `rocq/theories/AccAtanFront.v`
-// `split` (`DyadicAtan.acc_split`) and `sqrt1m`; and `rocq/theories/AccAtan.v` `to_dyadics`,
-// `round_dir` and `round_near`, and the stage of atan: `acc_atan_bounds_correct`, that the
-// bounds of `acc_atan_bounds` bound atan x, `acc_atan_dir_correct` and `acc_atan_near_correct`,
-// that a result of `acc_atan_dir` or `acc_atan_near` is atan x rounded, and `acc_atan_dir_some`
-// and `acc_atan_near_some`, that the models of both return at every finite x.
+// `split` (`DyadicAtan.acc_split`) and `sqrt1m`; and `rocq/theories/AccAtan.v` `pair_dyadic`,
+// `to_dyadics`, `round_dir` and `round_near`, and the stage of atan: `acc_atan_bounds_correct`,
+// that the bounds of `acc_atan_bounds` bound atan x, `acc_atan_dir_correct` and
+// `acc_atan_near_correct`, that a result of `acc_atan_dir` or `acc_atan_near` is atan x
+// rounded, and `acc_atan_dir_some` and `acc_atan_near_some`, that the models of both return at
+// every finite x.
 // `rocq/theories/AccAtanAsin.v` and `rocq/theories/AccAtanAcos.v` prove the same five of asin
 // and acos. These files build on `rocq/theories/AccPowArith.v` for the operations of
 // `src/dyadic/wide.rs`.
 
 use super::super::wide::{mul_dn, mul_up, mul_wide, shr_dn, shr_up};
-use super::super::{round, Dyadic};
+use super::super::Dyadic;
 use super::acc_table::{ACC_ATAN, ACC_PIO2};
 use super::{ASIN_S, HUGE_ATAN, TINY_ASIN, TWO_128};
 
@@ -158,7 +168,7 @@ fn shr_pair((hi, lo): Pair, s: u32, up: bool) -> Pair {
 
 // The number of bits of a pair: 0 for 0, and l for a in [2^(l - 1), 2^l).
 // `rocq/theories/Model.v` transcribes it (`DyadicAtan.bit_len`) for the proofs of
-// `rocq/theories/AccAtanArith.v`.
+// `rocq/theories/AccAtanArith.v` and of `pair_dyadic_correct` in `rocq/theories/AccAtan.v`.
 #[inline(always)]
 fn bit_len((hi, lo): Pair) -> u32 {
     if hi != 0 {
@@ -431,24 +441,58 @@ fn acc_turn(k: u32, minus: bool, (al, ah): (Pair, Pair)) -> (Pair, Pair) {
     }
 }
 
+// (-1)^neg p 2^-190 for a pair p, its magnitude rounded to 128 bits, up if `up` and down
+// otherwise, as a `Dyadic<2>`: what `round::<2>(neg, limbs, -190, false, up != neg)` gives for
+// the little-endian limbs of p (`src/dyadic.rs`), with the magnitude from 2^127 up to 2^128 at
+// 2^(s - 190), for p in [2^(127 + s), 2^(128 + s)), and the zero of `Dyadic::ZERO` for p = 0.
+// For s <= 0 the shift is an exact one to the left. `shr_up` gives `None` only where the
+// rounding up carries to 2^128, which is 2^127 at 2^(s - 189). In place of a call to
+// `round::<2>`, which takes any number of limbs: `to_dyadics`, with its two calls, took 33.8 of
+// the 449.27 instructions per call of atan to nearest on CORE-MATH's hard cases (callgrind,
+// 2026-12-10, at 59d11120), and the header says what this saves.
+// The test `pair_dyadic_rounds` of `src/dyadic/atan/tests.rs` checks that both agree.
+// `rocq/theories/Model.v` transcribes it (`DyadicAtan.pair_dyadic`) for the proof of
+// `pair_dyadic_correct` in `rocq/theories/AccAtan.v`, from `bit_len_correct` of
+// `rocq/theories/AccAtanArith.v` and the definitions of `Wide.shr_dn` and `Wide.shr_up`.
+#[inline(always)]
+fn pair_dyadic(neg: bool, p: Pair, up: bool) -> Dyadic<2> {
+    if p == (0, 0) {
+        return Dyadic::ZERO;
+    }
+    let s = i64::from(bit_len(p)) - 128;
+    let m = if up { shr_up(p, s) } else { shr_dn(p, s) };
+    let (m, exp) = match m {
+        Some(m) => (m, s - 190),
+        None => (1 << 127, s - 189),
+    };
+    Dyadic {
+        neg,
+        exp,
+        m: [m as u64, (m >> 64) as u64],
+    }
+}
+
+// Whether `pair_dyadic(neg, p, up)` is what `round::<2>` gives for the same number and
+// rounding, for the test `pair_dyadic_rounds` of `src/dyadic/atan/tests.rs`.
+#[cfg(test)]
+pub(crate) fn pair_dyadic_is_round(neg: bool, p: Pair, up: bool) -> bool {
+    let (hi, lo) = p;
+    let limbs = [lo as u64, (lo >> 64) as u64, hi as u64, (hi >> 64) as u64];
+    pair_dyadic(neg, p, up) == super::super::round::<2>(neg, &limbs, -190, false, up != neg)
+}
+
 // The bounds [rl, rh] at 2^-190 on |f(x)|, of the sign of -1 if `neg`, as `Dyadic<2>`s [lo, hi]
-// on f(x), which `round` rounds outward: lo down and hi up. rl and rh are below 2^193, and so
-// four limbs each. `round` keeps 128 bits, so that each rounding adds at most 2^-127 of |f(x)|.
-// `rocq/theories/Model.v` transcribes it (`DyadicAtan.to_dyadics`) for the proof of
+// on f(x), which `pair_dyadic` rounds outward: lo down and hi up, so the magnitude of lo up and
+// that of hi down where `neg`. rl and rh are below 2^193. `pair_dyadic` keeps 128 bits, so that
+// each rounding adds at most 2^-127 of |f(x)|. `rocq/theories/Model.v` transcribes it
+// (`DyadicAtan.to_dyadics`, which returns the pair under `Some`) for the proof of
 // `to_dyadics_correct` in `rocq/theories/AccAtan.v`.
 #[inline(always)]
 fn to_dyadics(neg: bool, (rl, rh): (Pair, Pair)) -> (Dyadic<2>, Dyadic<2>) {
-    let limbs = |(hi, lo): Pair| [lo as u64, (lo >> 64) as u64, hi as u64, (hi >> 64) as u64];
     if neg {
-        (
-            round::<2>(true, &limbs(rh), -190, false, false),
-            round::<2>(true, &limbs(rl), -190, false, true),
-        )
+        (pair_dyadic(true, rh, true), pair_dyadic(true, rl, false))
     } else {
-        (
-            round::<2>(false, &limbs(rl), -190, false, false),
-            round::<2>(false, &limbs(rh), -190, false, true),
-        )
+        (pair_dyadic(false, rl, false), pair_dyadic(false, rh, true))
     }
 }
 

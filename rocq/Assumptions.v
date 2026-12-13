@@ -709,6 +709,7 @@ Definition printed := (
   @AccAtanFront.acc_split_correct,
   @AccAtanFront.acc_split_unit,
   @AccAtanFront.sqrt1m_correct,
+  @AccAtan.pair_dyadic_correct,
   @AccAtan.to_dyadics_correct,
   @AccAtan.round_dir_correct,
   @AccAtan.round_near_correct,

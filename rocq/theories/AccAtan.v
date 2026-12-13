@@ -8,7 +8,9 @@
     The last step, which asin ([AccAtanAsin.v]) and acos ([AccAtanAcos.v])
     share: [to_dyadics_correct], that the [Dyadic<2>]s of two 256-bit
     bounds [rl 2^-190 <= y <= rh 2^-190] bound [y], or [-y] for a negative
-    result; [round_dir_correct] and [round_near_correct], that the [f64]
+    result, as [pair_dyadic] rounds each to 128 bits
+    ([pair_dyadic_correct]); [round_dir_correct] and
+    [round_near_correct], that the [f64]
     where both [Dyadic<2>]s round to the same bits is the rounding of any
     [y] between them, as in the rounding test of [ziv]
     ([DyDriver.round_between], [DyDriverNear.near_between]); and
@@ -41,48 +43,220 @@ From Fushimi Require Encoding AccAtanAngle AccAtanFront AtanIdent.
 
 Open Scope R_scope.
 
-(** The four limbs [[lo mod 2^64, lo >> 64, hi mod 2^64, hi >> 64]] of a
-    pair [(hi, lo)] stand for [pv (hi, lo)], and [Dyadic.round] at 2
-    limbs of them and the exponent -190, without a sticky bit, is
-    [dround 2 up] of [pv (hi, lo) 2^-190], negated if [neg]. *)
-Lemma pair_round_correct :
-  forall neg hi lo up,
-  pair_ok (hi, lo) ->
-  exists d,
-  Dyadic.round 2 neg
-    (lo mod 2 ^ 64 :: Z.shiftr lo 64 :: hi mod 2 ^ 64 :: Z.shiftr hi 64 :: nil)%Z (-190) false up
-    = Some d /\
-  dy_ok 2 d /\
-  Dyadic.dy_R d = dround 2 up (cond_Ropp neg (IZR (pv (hi, lo)) * bpow radix2 (-190))).
+Local Lemma pow2_R : forall s, (0 <= s)%Z -> IZR (2 ^ s) = bpow radix2 s.
+Proof. intros s Hs. change (2 ^ s)%Z with (Zpower radix2 s). apply IZR_Zpower. exact Hs. Qed.
+
+(** ** [pair_dyadic] *)
+
+(** A nonzero pair [p] of [L] bits, shifted by s = L - 128: [Wide.shr_dn]
+    gives its top 128 bits [M], and [Wide.shr_up] adds 1 to [M] exactly
+    where it drops bits, where [pv p] is not M 2^s. *)
+Local Lemma shr_top :
+  forall p, pair_ok p -> (0 < pv p)%Z ->
+  exists M (dropped : bool),
+  Wide.shr_dn p (DyadicAtan.bit_len p - 128) = Some M /\
+  Wide.shr_up p (DyadicAtan.bit_len p - 128) = checked_u 128 (M + if dropped then 1 else 0) /\
+  (2 ^ 127 <= M < 2 ^ 128)%Z /\
+  IZR M * bpow radix2 (DyadicAtan.bit_len p - 128) <= IZR (pv p) <
+    IZR (M + 1) * bpow radix2 (DyadicAtan.bit_len p - 128) /\
+  (dropped = false <-> IZR (pv p) = IZR M * bpow radix2 (DyadicAtan.bit_len p - 128)).
 Proof.
-intros neg hi lo up [Hh Hl]. cbn [fst snd] in Hh, Hl.
+intros [hi lo] Hp Hpos.
+destruct (bit_len_correct _ Hp) as (L0 & L1 & L2). specialize (L2 Hpos).
+set (s := (DyadicAtan.bit_len (hi, lo) - 128)%Z).
+assert (Es : DyadicAtan.bit_len (hi, lo) = (s + 128)%Z) by (unfold s; ring).
+rewrite Es in L0, L1, L2. clearbody s.
+destruct Hp as [Hh Hl]. unfold pv in *. cbn [fst snd] in *.
+assert (Ls : (-128 < s)%Z).
+{ destruct (Z.eq_dec s (-128)) as [E | E]; [| lia].
+  subst s. cbn in L1, Hpos. lia. }
+destruct (Z.ltb_spec 0 s) as [Sp | Sn].
+- (* s > 0: M is the quotient by 2^s, rounded down. *)
+  assert (P2 : (0 < 2 ^ s)%Z) by (apply Z.pow_pos_nonneg; lia).
+  assert (Ph : (2 ^ (s + 128) = 2 ^ s * 2 ^ 128)%Z) by (apply Z.pow_add_r; lia).
+  assert (Pl : (2 ^ (s + 128 - 1) = 2 ^ s * 2 ^ 127)%Z)
+    by (rewrite <- Z.pow_add_r by lia; f_equal; ring).
+  assert (Hhi : (hi < 2 ^ s)%Z) by lia.
+  set (v := (hi * 2 ^ 128 + lo)%Z) in *.
+  pose proof (Z.div_mod v (2 ^ s) ltac:(lia)) as Ev.
+  pose proof (Z.mod_pos_bound v (2 ^ s) P2) as Rv.
+  set (M := (v / 2 ^ s)%Z) in *. set (r := (v mod 2 ^ s)%Z) in *.
+  (* The low [s] bits of [lo] are those of [v], as s <= 128. *)
+  assert (Er : (lo mod 2 ^ s = r)%Z).
+  { unfold r, v. destruct (Z.eq_dec s 128) as [E | E].
+    - rewrite E, Z.add_comm, Z.mod_add by lia. reflexivity.
+    - assert (P : (2 ^ 128 = 2 ^ (128 - s) * 2 ^ s)%Z)
+        by (rewrite <- Z.pow_add_r by lia; f_equal; ring).
+      rewrite P, Z.mul_assoc, Z.add_comm, Z.mod_add by lia. reflexivity. }
+  assert (Hdn : Wide.shr_dn (hi, lo) s = Some M).
+  { unfold Wide.shr_dn.
+    destruct (Z.leb_spec 256 s) as [S1 | S1]; [lia |].
+    destruct (Z.leb_spec 128 s) as [S2 | S2]; cbv beta iota.
+    - assert (E : s = 128%Z) by lia. subst s.
+      f_equal. rewrite Z.sub_diag, Z.shiftr_0_r. unfold M, v.
+      rewrite Z.div_add_l, Z.div_small by lia. ring.
+    - destruct (Z.ltb_spec 0 s) as [_ | S3]; [| lia]. cbv beta iota.
+      rewrite (Z.shiftr_div_pow2 hi s), (Z.div_small hi) by lia. cbn [Z.eqb negb].
+      f_equal.
+      (* [hi << (128 - s) | lo >> s] is v / 2^s, as [shr_combine] of
+         [AccPowArith.v] shows. *)
+      assert (P : (2 ^ 128 = 2 ^ (128 - s) * 2 ^ s)%Z)
+        by (rewrite <- Z.pow_add_r by lia; f_equal; ring).
+      assert (P1 : (0 < 2 ^ (128 - s))%Z) by (apply Z.pow_pos_nonneg; lia).
+      rewrite Z.shiftl_mul_pow2, Z.shiftr_div_pow2 by lia.
+      rewrite Z.mod_small by (rewrite P; nia).
+      rewrite Limbs.lor_low by
+        (lia || (split; [apply Z.div_pos | apply Z.div_lt_upper_bound]; lia)).
+      unfold M, v. rewrite P.
+      replace (hi * (2 ^ (128 - s) * 2 ^ s) + lo)%Z with (hi * 2 ^ (128 - s) * 2 ^ s + lo)%Z
+        by ring.
+      rewrite Z.div_add_l by lia. reflexivity. }
+  exists M, (negb (r =? 0)).
+  split; [exact Hdn |]. split.
+  { unfold Wide.shr_up. cbv beta iota zeta. rewrite Hdn. cbv beta iota zeta.
+    destruct (Z.leb_spec 256 s) as [S1 | S1]; [lia |].
+    destruct (Z.leb_spec 128 s) as [S2 | S2]; cbv beta iota.
+    - assert (E : s = 128%Z) by lia. rewrite <- Er. subst s.
+      rewrite Z.sub_diag. change (Z.shiftl 1 0 - 1)%Z with 0%Z. rewrite Z.land_0_r.
+      rewrite Z.mod_small by lia.
+      destruct (lo =? 0)%Z; reflexivity.
+    - destruct (Z.ltb_spec 0 s) as [_ | S3]; [| lia]. cbv beta iota.
+      rewrite Z.shiftl_1_l, Z.sub_1_r, <- Z.ones_equiv, Z.land_ones, Er by lia.
+      reflexivity. }
+  split; [split; unfold M; [apply Z.div_le_lower_bound | apply Z.div_lt_upper_bound]; lia |].
+  rewrite <- (pow2_R s) by lia. rewrite <- !mult_IZR.
+  split; [split; [apply IZR_le | apply IZR_lt]; lia |].
+  split.
+  + intros H. apply Bool.negb_false_iff, Z.eqb_eq in H. f_equal. lia.
+  + intros H. apply eq_IZR in H. apply Bool.negb_false_iff, Z.eqb_eq. lia.
+- (* s <= 0: hi is 0, and M is lo 2^-s exactly. *)
+  assert (Ph : (2 ^ (s + 128) * 2 ^ (- s) = 2 ^ 128)%Z)
+    by (rewrite <- Z.pow_add_r by lia; f_equal; ring).
+  assert (Pl : (2 ^ (s + 128 - 1) * 2 ^ (- s) = 2 ^ 127)%Z)
+    by (rewrite <- Z.pow_add_r by lia; f_equal; ring).
+  assert (P2 : (0 < 2 ^ (- s))%Z) by (apply Z.pow_pos_nonneg; lia).
+  assert (P4 : (2 ^ (s + 128) <= 2 ^ 128)%Z) by (apply Z.pow_le_mono_r; lia).
+  assert (H0 : hi = 0%Z) by lia. subst hi.
+  set (M := (lo * 2 ^ (- s))%Z).
+  assert (HM : (2 ^ 127 <= M < 2 ^ 128)%Z).
+  { unfold M. split.
+    - rewrite <- Pl. apply Z.mul_le_mono_nonneg_r; lia.
+    - rewrite <- Ph. apply Z.mul_lt_mono_pos_r; lia. }
+  assert (Hdn : Wide.shr_dn (0%Z, lo) s = Some M).
+  { unfold Wide.shr_dn.
+    destruct (Z.leb_spec 256 s) as [S1 | S1]; [lia |].
+    destruct (Z.leb_spec 128 s) as [S2 | S2]; [lia |].
+    destruct (Z.ltb_spec 0 s) as [S3 | _]; [lia |].
+    cbv beta iota. cbn [Z.eqb negb].
+    destruct (Z.eqb_spec s 0) as [S5 | S5]; cbv beta iota.
+    - f_equal. unfold M. rewrite S5. cbn. ring.
+    - destruct (Z.ltb_spec (-128) s) as [_ | S6]; [| lia].
+      replace (128 + s)%Z with (s + 128)%Z by ring.
+      rewrite Z.shiftr_div_pow2, Z.div_small by lia. cbn [Z.eqb andb].
+      f_equal. unfold M in *. rewrite Z.shiftl_mul_pow2 by lia. apply Z.mod_small. lia. }
+  exists M, false.
+  split; [exact Hdn |]. split.
+  { unfold Wide.shr_up. cbv beta iota zeta. rewrite Hdn. cbv beta iota zeta.
+    destruct (Z.leb_spec 256 s) as [S1 | S1]; [lia |].
+    destruct (Z.leb_spec 128 s) as [S2 | S2]; [lia |].
+    destruct (Z.ltb_spec 0 s) as [S3 | _]; [lia |].
+    reflexivity. }
+  split; [exact HM |].
+  replace (0 * 2 ^ 128 + lo)%Z with lo by ring.
+  (* M 2^s is lo. *)
+  assert (E : IZR M * bpow radix2 s = IZR lo).
+  { unfold M. rewrite mult_IZR, pow2_R by lia. rewrite Rmult_assoc, <- bpow_plus.
+    replace (- s + s)%Z with 0%Z by ring. cbn [bpow]. ring. }
+  rewrite E, plus_IZR, Rmult_plus_distr_r, E.
+  pose proof (bpow_gt_0 radix2 s).
+  split; [lra |]. split; intros _; reflexivity.
+Qed.
+
+(** A [Dyadic<2>] with a mantissa [m] of 128 bits in two limbs, as
+    [pair_dyadic] makes it, is normalized. *)
+Local Lemma limbs2_ok :
+  forall neg e m,
+  (2 ^ 127 <= m < 2 ^ 128)%Z -> (- 2 ^ 63 <= e < 2 ^ 63)%Z ->
+  dy_ok 2 {| Dyadic.dy_neg := neg; Dyadic.dy_exp := e;
+             Dyadic.dy_m := (m mod 2 ^ 64 :: Z.shiftr m 64 :: nil)%Z |} /\
+  Dyadic.dy_R {| Dyadic.dy_neg := neg; Dyadic.dy_exp := e;
+                 Dyadic.dy_m := (m mod 2 ^ 64 :: Z.shiftr m 64 :: nil)%Z |} =
+    cond_Ropp neg (IZR m * bpow radix2 e).
+Proof.
+intros neg e m Hm He.
+assert (L0 : (0 <= m mod 2 ^ 64 < 2 ^ 64)%Z) by (apply Z.mod_pos_bound; lia).
+assert (L1 : (0 <= Z.shiftr m 64 < 2 ^ 64)%Z).
+{ rewrite Z.shiftr_div_pow2 by lia. split; [apply Z.div_pos; lia |].
+  apply Z.div_lt_upper_bound; [lia |]. rewrite <- Z.pow_add_r by lia. exact (proj2 Hm). }
+assert (Hv : Limbs.val (m mod 2 ^ 64 :: Z.shiftr m 64 :: nil)%Z = m).
+{ cbn [Limbs.val]. rewrite Z.shiftr_div_pow2 by lia.
+  pose proof (Z.div_mod m (2 ^ 64) ltac:(lia)). lia. }
+split.
+- unfold dy_ok. cbn [Dyadic.dy_m Dyadic.dy_exp Dyadic.dy_neg length]. rewrite Hv.
+  split; [unfold limbs_ok; repeat constructor; lia |].
+  split; [reflexivity |]. split; [exact He |]. right. change (dprec 2 - 1)%Z with 127%Z. lia.
+- unfold Dyadic.dy_R. cbn [Dyadic.dy_m Dyadic.dy_exp Dyadic.dy_neg]. rewrite Hv. reflexivity.
+Qed.
+
+(** [pair_dyadic neg p up] is [pv p 2^-190] rounded to 128 bits, up if
+    [up] and down otherwise, and negated if [neg]. *)
+Lemma pair_dyadic_correct :
+  forall neg p up,
+  pair_ok p ->
+  dy_ok 2 (DyadicAtan.pair_dyadic neg p up) /\
+  Dyadic.dy_R (DyadicAtan.pair_dyadic neg p up) =
+    cond_Ropp neg (dround 2 up (IZR (pv p) * bpow radix2 (-190))).
+Proof.
+intros neg [hi lo] up Hp.
 assert (L2 : level_ok 2) by (unfold level_ok; lia).
-rewrite !Z.shiftr_div_pow2 by lia.
-(* Each half of the pair is two limbs. *)
-assert (Q : forall m, (0 <= m < 2 ^ 128)%Z ->
-            (0 <= m mod 2 ^ 64 < 2 ^ 64)%Z /\ (0 <= m / 2 ^ 64 < 2 ^ 64)%Z /\
-            m = (m mod 2 ^ 64 + 2 ^ 64 * (m / 2 ^ 64))%Z).
-{ intros m Hm. split; [apply Z.mod_pos_bound; lia |]. split.
-  - split; [apply Z.div_pos; lia |].
-    apply Z.div_lt_upper_bound; [lia |]. rewrite <- Z.pow_add_r by lia. exact (proj2 Hm).
-  - pose proof (Z.div_mod m (2 ^ 64) ltac:(lia)). lia. }
-destruct (Q lo Hl) as (L0 & L1 & Lv). destruct (Q hi Hh) as (H0 & H1 & Hv).
-set (x := (lo mod 2 ^ 64)%Z :: (lo / 2 ^ 64)%Z :: (hi mod 2 ^ 64)%Z :: (hi / 2 ^ 64)%Z :: nil).
-assert (Hx : limbs_ok x) by (unfold limbs_ok, x; repeat constructor; lia).
-assert (Hval : Limbs.val x = pv (hi, lo)).
-{ unfold x, pv. cbn [Limbs.val fst snd]. lia. }
-(* The exponent [-190 + bits(pv) - 128] of the result is far from the
-   ends of [i64], as [pv < 2^256]. *)
-assert (He : (Limbs.val x = 0 \/
-              - 2 ^ 63 <= -190 + nat_bits (Limbs.val x) - dprec 2 < 2 ^ 63 - 1)%Z).
-{ rewrite Hval. unfold nat_bits. change (dprec 2) with 128%Z.
-  destruct (Z.eqb_spec (pv (hi, lo)) 0) as [E0 | E0]; [left; exact E0 | right].
-  assert (Hb : (Z.log2 (pv (hi, lo)) < 256)%Z)
-    by (apply Z.log2_lt_pow2; unfold pv in *; cbn [fst snd] in *; lia).
-  pose proof (Z.log2_nonneg (pv (hi, lo))). lia. }
-destruct (round_correct 2 neg x (-190)%Z false up 0 L2 Hx eq_refl He) as (d & Ed & Hd & Rd).
-exists d. split; [exact Ed |]. split; [exact Hd |].
-rewrite Rd, Hval, Rplus_0_r. reflexivity.
+unfold DyadicAtan.pair_dyadic. cbv zeta. cbn [fst snd].
+destruct ((hi =? 0)%Z && (lo =? 0)%Z) eqn:Z0; cbv beta iota.
+{ (* The pair is 0, and so is the result. *)
+  apply andb_prop in Z0 as [Z1 Z2]. apply Z.eqb_eq in Z1, Z2. subst hi lo.
+  destruct (dy_zero_ok 2) as (Ok & R0 & _). split; [exact Ok |]. rewrite R0.
+  assert (E0 : IZR (pv (0%Z, 0%Z)) * bpow radix2 (-190) = 0).
+  { unfold pv. cbn [fst snd]. rewrite Z.mul_0_l, Z.add_0_l, Rmult_0_l. reflexivity. }
+  rewrite E0, dround_id; [| exact L2 | apply generic_format_0].
+  destruct neg; cbn [cond_Ropp]; ring. }
+assert (Hpos : (0 < pv (hi, lo))%Z).
+{ destruct Hp as [Hh Hl]. unfold pv in *. cbn [fst snd] in *.
+  apply Bool.andb_false_iff in Z0 as [Z1 | Z1]; apply Z.eqb_neq in Z1; lia. }
+destruct (shr_top (hi, lo) Hp Hpos) as (M & dropped & Hdn & Hup & HM & Hv & Hd).
+pose proof (bit_len_correct _ Hp) as (B0 & _).
+set (s := (DyadicAtan.bit_len (hi, lo) - 128)%Z) in *.
+assert (Hs : (-128 <= s <= 128)%Z) by (unfold s; lia). clearbody s.
+(* At 2^-190, [pv p 2^-190] is in [M 2^(s - 190), (M + 1) 2^(s - 190)). *)
+set (v := IZR (pv (hi, lo)) * bpow radix2 (-190)).
+pose proof (bpow_gt_0 radix2 (-190)) as B190.
+assert (Hb : forall z, IZR z * bpow radix2 (s - 190) = IZR z * bpow radix2 s * bpow radix2 (-190)).
+{ intros z. replace (s - 190)%Z with (s + -190)%Z by ring. rewrite bpow_plus. ring. }
+assert (Hv' : IZR M * bpow radix2 (s - 190) <= v < IZR (M + 1) * bpow radix2 (s - 190)).
+{ rewrite !Hb. unfold v. destruct Hv as [Hv1 Hv2].
+  split; [apply Rmult_le_compat_r | apply Rmult_lt_compat_r]; lra. }
+assert (Hd' : dropped = false <-> v = IZR M * bpow radix2 (s - 190)).
+{ rewrite Hb. unfold v. split; intros E.
+  - apply Hd in E. rewrite E. reflexivity.
+  - apply Hd. apply (Rmult_eq_reg_r (bpow radix2 (-190))); [exact E | apply Rgt_not_eq, B190]. }
+assert (HM' : (2 ^ (dprec 2 - 1) <= M < 2 ^ dprec 2)%Z)
+  by (change (dprec 2 - 1)%Z with 127%Z; change (dprec 2) with 128%Z; exact HM).
+assert (CU : forall z, (0 <= z < 2 ^ 128)%Z -> checked_u 128 z = Some z).
+{ intros z Hz. unfold checked_u.
+  rewrite (proj2 (Z.leb_le _ _)), (proj2 (Z.ltb_lt _ _)) by lia. reflexivity. }
+destruct up; cbv beta iota.
+- (* Up: [M], or [M + 1] where [shr_up] drops bits. *)
+  rewrite Hup, (dround_mag 2 true M (s - 190) v dropped L2 HM' Hv' Hd').
+  destruct dropped; cbn [andb].
+  + destruct (Z.eq_dec (M + 1) (2 ^ 128)) as [E | E].
+    * (* [M + 1] is 2^128, which [pair_dyadic] writes as 2^127 2^1. *)
+      rewrite E. change (checked_u 128 (2 ^ 128)) with (@None Z). cbv beta iota.
+      destruct (limbs2_ok neg (s - 189) (2 ^ 127)) as [Ok R]; [lia | lia |].
+      split; [exact Ok |]. rewrite R. f_equal.
+      rewrite !pow2_R by lia. rewrite <- !bpow_plus. f_equal. ring.
+    * rewrite (CU (M + 1)%Z) by lia. cbv beta iota. apply limbs2_ok; lia.
+  + rewrite Z.add_0_r, (CU M) by lia. cbv beta iota. apply limbs2_ok; lia.
+- (* Down: [M]. *)
+  rewrite Hdn, (dround_mag 2 false M (s - 190) v dropped L2 HM' Hv' Hd'), Bool.andb_false_r.
+  cbv beta iota. apply limbs2_ok; lia.
 Qed.
 
 (** Where two pairs bound [y] at 2^-190, [to_dyadics] gives two
@@ -96,23 +270,21 @@ Theorem to_dyadics_correct :
   DyadicAtan.to_dyadics neg (rl, rh) = Some (l, h) /\ dy_ok 2 l /\ dy_ok 2 h /\
   Dyadic.dy_R l <= (if neg then - y else y) <= Dyadic.dy_R h.
 Proof.
-intros neg [hl ll] [hh lh] y Ol Oh Hy.
+intros neg rl rh y Ol Oh Hy.
 assert (L2 : level_ok 2) by (unfold level_ok; lia).
-unfold DyadicAtan.to_dyadics. cbv beta iota zeta.
-pose proof (dround_bounds 2 (cond_Ropp neg (IZR (pv (hh, lh)) * bpow radix2 (-190))) L2) as Bh.
-pose proof (dround_bounds 2 (cond_Ropp neg (IZR (pv (hl, ll)) * bpow radix2 (-190))) L2) as Bl.
-destruct neg.
+unfold DyadicAtan.to_dyadics.
+pose proof (dround_bounds 2 (IZR (pv rh) * bpow radix2 (-190)) L2) as Bh.
+pose proof (dround_bounds 2 (IZR (pv rl) * bpow radix2 (-190)) L2) as Bl.
+destruct neg; cbv beta iota.
 - (* -y is between -(rh 2^-190) and -(rl 2^-190). *)
-  destruct (pair_round_correct true hh lh false Oh) as (dl & El & Hl & Rl).
-  destruct (pair_round_correct true hl ll true Ol) as (dh & Eh & Hh & Rh).
-  rewrite El, Eh. exists dl, dh.
-  split; [reflexivity |]. split; [exact Hl |]. split; [exact Hh |].
-  rewrite Rl, Rh. cbn [cond_Ropp] in Bl, Bh |- *. lra.
-- destruct (pair_round_correct false hl ll false Ol) as (dl & El & Hl & Rl).
-  destruct (pair_round_correct false hh lh true Oh) as (dh & Eh & Hh & Rh).
-  rewrite El, Eh. exists dl, dh.
-  split; [reflexivity |]. split; [exact Hl |]. split; [exact Hh |].
-  rewrite Rl, Rh. cbn [cond_Ropp] in Bl, Bh |- *. lra.
+  destruct (pair_dyadic_correct true rh true Oh) as [Hl Rl].
+  destruct (pair_dyadic_correct true rl false Ol) as [Hh Rh].
+  eexists. eexists. split; [reflexivity |]. split; [exact Hl |]. split; [exact Hh |].
+  rewrite Rl, Rh. cbn [cond_Ropp]. lra.
+- destruct (pair_dyadic_correct false rl false Ol) as [Hl Rl].
+  destruct (pair_dyadic_correct false rh true Oh) as [Hh Rh].
+  eexists. eexists. split; [reflexivity |]. split; [exact Hl |]. split; [exact Hh |].
+  rewrite Rl, Rh. cbn [cond_Ropp]. lra.
 Qed.
 
 (** Where both bounds round to the same bits, the result is the rounding
@@ -186,9 +358,6 @@ Qed.
     [AccAtanArith.v]. *)
 Local Lemma some_eq : forall (A : Type) (x y : A), Some x = Some y -> x = y.
 Proof. intros A x y H. injection H. intros E. exact E. Qed.
-
-Local Lemma pow2_R : forall s, (0 <= s)%Z -> IZR (2 ^ s) = bpow radix2 s.
-Proof. intros s Hs. change (2 ^ s)%Z with (Zpower radix2 s). apply IZR_Zpower. exact Hs. Qed.
 
 (** The literals [TINY_ASIN] = 2^-27 and [1.0], as
     [DyAtanTiny.asin_lit_tiny] and [DyExp.one_B2R]. *)

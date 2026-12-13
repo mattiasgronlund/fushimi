@@ -2404,6 +2404,49 @@ fn stage0_pass_rates() {
     }
 }
 
+// `pair_dyadic` of the accurate stage (`src/dyadic/atan/acc.rs`) gives what `round::<2>` gives
+// for the same number and rounding, of both signs and in both directions: at 0, at each power of
+// 2 below 2^256 and each pair of all ones, where rounding up carries, and at random pairs of
+// every bit length.
+#[test]
+fn pair_dyadic_rounds() {
+    let mut rng = Rng(209);
+    let mut pairs: Vec<(u128, u128)> = vec![(0, 0)];
+    for k in 0..256 {
+        // 2^k, and 2^(k + 1) - 1.
+        if k < 128 {
+            pairs.push((0, 1 << k));
+            pairs.push((0, u128::MAX >> (127 - k)));
+        } else {
+            pairs.push((1 << (k - 128), 0));
+            pairs.push((u128::MAX >> (255 - k), u128::MAX));
+        }
+    }
+    for _ in 0..100_000 {
+        let mut half = || u128::from(rng.next()) << 64 | u128::from(rng.next());
+        let (hi, lo) = (half(), half());
+        // (hi, lo) shifted right by s bits, for s from 0 to 255.
+        let s = rng.below(256) as u32;
+        pairs.push(if s >= 128 {
+            (0, hi >> (s - 128))
+        } else if s > 0 {
+            (hi >> s, hi << (128 - s) | lo >> s)
+        } else {
+            (hi, lo)
+        });
+    }
+    for p in pairs {
+        for neg in [false, true] {
+            for up in [false, true] {
+                assert!(
+                    acc::pair_dyadic_is_round(neg, p, up),
+                    "pair_dyadic({neg}, {p:?}, {up}) is not round::<2>'s"
+                );
+            }
+        }
+    }
+}
+
 #[cfg(all(
     target_pointer_width = "64",
     any(target_os = "linux", target_os = "macos")

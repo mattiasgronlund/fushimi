@@ -5411,7 +5411,8 @@ Definition exact_div (fma : bool) (y x : f64) : option f64 :=
     polynomial ([acc_q_correct] and [acc_q_atan]), [shr_pair] and
     [atan_small], [AccAtanAngle.v] [acc_angle] and [acc_turn],
     [AccAtanFront.v] [acc_split] and [sqrt1m], [AccAtan.v] the rounding
-    ([to_dyadics], [round_dir] and [round_near]) and [acc_atan],
+    ([pair_dyadic], [to_dyadics], [round_dir] and [round_near]) and
+    [acc_atan],
     [AccAtanAsin.v] [acc_asin] and [AccAtanAcos.v] [acc_acos], each with
     its [_bounds], [_dir] and [_near].
 
@@ -5654,22 +5655,26 @@ Definition acc_turn (k : Z) (minus : bool) (a : Pair * Pair) : Pair * Pair :=
     else (shl_pair p 1, shl_pair (add_pair p (0, 1)) 1) in
   if minus then (sub_pair pl ah, sub_pair ph al) else (add_pair pl al, add_pair ph ah).
 
+(** [fn pair_dyadic(neg: bool, p: Pair, up: bool) -> Dyadic<2>], where
+    [p == (0, 0)] is [(fst p =? 0) && (snd p =? 0)], [Dyadic::ZERO] is
+    [Dyadic.dy_zero 2], [shr_dn] and [shr_up] are [Wide.shr_dn] and
+    [Wide.shr_up], [1 << 127] is [2 ^ 127], and [m as u64] is [m mod 2 ^
+    64]. [AccAtan.v] proves it ([pair_dyadic_correct]). *)
+Definition pair_dyadic (neg : bool) (p : Pair) (up : bool) : Dyadic.dyadic :=
+  if (fst p =? 0) && (snd p =? 0) then Dyadic.dy_zero 2 else
+  let s := bit_len p - 128 in
+  let m := if up then Wide.shr_up p s else Wide.shr_dn p s in
+  let '(m, exp) := match m with Some m => (m, s - 190) | None => (2 ^ 127, s - 189) end in
+  {| Dyadic.dy_neg := neg; Dyadic.dy_exp := exp; Dyadic.dy_m := m mod 2 ^ 64 :: Z.shiftr m 64 :: nil |}.
+
 (** [fn to_dyadics(neg: bool, (rl, rh): (Pair, Pair)) -> (Dyadic<2>,
-    Dyadic<2>)], with [None] where [round] panics, where [round] is
-    [Dyadic.round], and [lo as u64] and [hi as u64] are [mod 2 ^ 64]. *)
+    Dyadic<2>)], with its tuple in [Some], which the callers below bind
+    with [let*]: it cannot panic, and is never [None]. *)
 Definition to_dyadics (neg : bool) (r : Pair * Pair)
   : option (Dyadic.dyadic * Dyadic.dyadic) :=
   let '(rl, rh) := r in
-  let limbs := fun p : Pair =>
-    let '(hi, lo) := p in lo mod 2 ^ 64 :: Z.shiftr lo 64 :: hi mod 2 ^ 64 :: Z.shiftr hi 64 :: nil in
-  if neg then
-    let* l := Dyadic.round 2 true (limbs rh) (-190) false false in
-    let* h := Dyadic.round 2 true (limbs rl) (-190) false true in
-    Some (l, h)
-  else
-    let* l := Dyadic.round 2 false (limbs rl) (-190) false false in
-    let* h := Dyadic.round 2 false (limbs rh) (-190) false true in
-    Some (l, h).
+  if neg then Some (pair_dyadic true rh true, pair_dyadic true rl false)
+  else Some (pair_dyadic false rl false, pair_dyadic false rh true).
 
 (** [fn round_dir(bounds: Option<(Dyadic<2>, Dyadic<2>)>, up: bool) ->
     Option<f64>] and [fn round_near(bounds: Option<(Dyadic<2>,
