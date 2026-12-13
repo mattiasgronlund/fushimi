@@ -63,6 +63,19 @@
 // a test passes by the cap of `ziv` or of `ziv_near`, nor that the evaluations do not panic,
 // nor that no result is a midpoint.
 //
+// `rocq/theories/DyLogWidth.v` and `rocq/theories/DyLogHypWidth.v` prove that the enclosures
+// of the six evaluations at N limbs, at finite arguments in their domains, are at most
+// 2^(c - 64 N) |f| wide for the result f, with c = 7 for ln, log2 and log10 and 8 for asinh,
+// acosh and atanh, also near x = 1, where ln, log2, log10 and acosh are near 0, as `reduce`
+// takes m - 1 and acosh x - 1 as differences of two points, rounded once, which the proofs
+// bound relative to the difference. They build on the widths of the operations of
+// `Encl` in `rocq/theories/DyWidth.v` and `rocq/theories/DyWidthMore.v`, of ln 2 and ln 10 in
+// `rocq/theories/DyConstWidth.v` and of `atanh_series`, `reduce` and `ln_dy` in
+// `rocq/theories/DyLogCoreWidth.v`. With `rocq/theories/DyZivGap.v`, a test would pass by the
+// cap at an argument whose result is farther than 2^(c - 4096) |f| from every `f64` and, to
+// nearest, from every midpoint of two adjacent `f64`s too, but no theorem states that, and it
+// is not proved of any argument that its result is that far.
+//
 // ln x, log2 x and log10 x try a fast path in double-double after their rules, and before the
 // powers of 10 for log10 x, `ziv` and `ziv_near` (`fast_ln` and `fast_log_by`). It computes
 // the result times 2^-k, for an integer k, as h + l within 2^-68 with 1 <= |h| < 2, and rounds

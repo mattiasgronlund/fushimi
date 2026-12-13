@@ -9,7 +9,8 @@
 // with `rug` and compares with it. `rocq/theories/Model.v` transcribes the tables and `split`,
 // `rocq/theories/DyConst.v` proves the bounds that the comments of ln 2 and ln 10 state, and
 // `rocq/theories/DyConstPi.v` that of π, from Machin's formula
-// π / 4 = 4 atan(1/5) - atan(1/239).
+// π / 4 = 4 atan(1/5) - atan(1/239). `rocq/theories/DyConstWidth.v` and
+// `rocq/theories/DyPiWidth.v` bound the widths of their enclosures.
 
 use super::{round, Dyadic, Encl};
 use crate::limbs;
@@ -253,13 +254,15 @@ fn split<const N: usize>(t: &[u64; 66], e: i64, z: u32) -> (Dyadic<N>, Encl<N>) 
 }
 
 /// ln 2 = h + l for `(h, l)`, where `l` encloses l, and h has 64 N - 12 bits, so that h times
-/// an integer below 2^12 is exact.
+/// an integer below 2^12 is exact. `ln2_width` in `rocq/theories/DyConstWidth.v` proves that
+/// `l` is at most 2^-(64 N + 40) wide, with bounds at most 2^-(64 N - 12) in magnitude.
 pub(crate) fn ln2<const N: usize>() -> (Dyadic<N>, Encl<N>) {
     split(&LN2, -4224, 12)
 }
 
 /// ln 10 = h + l for `(h, l)`, where `l` encloses l, and h has 64 N - 53 bits, so that h times
-/// an `f64` is exact.
+/// an `f64` is exact. `ln10_width` in `rocq/theories/DyConstWidth.v` proves that `l` is at most
+/// 2^-(64 N + 8) wide, with bounds at most 2^-(64 N - 55) in magnitude.
 pub(crate) fn ln10<const N: usize>() -> (Dyadic<N>, Encl<N>) {
     split(&LN10, -4222, 53)
 }

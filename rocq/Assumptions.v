@@ -29,7 +29,9 @@
     [DyAtan.v], [DyAsin.v], [DyAtanEnclSome.v], [DyAtanSome.v] and
     [DyAsinSome.v], those about the widths of its enclosures and the
     widths at which a level of Ziv's strategy passes, from [DyWidth.v] to
-    [DyZivGap.v],
+    [DyZivGap.v], those about the widths of its constants ln 2 and ln 10
+    and of its exponential, hyperbolic and logarithmic functions, from
+    [DyWidthMore.v] to [DyLogHypWidth.v],
     the one about its trigonometric functions,
     [DyTrig.v], those about its powers, [DyPown.v], [DyPowMaybe.v] and
     [DyPow.v], those
@@ -66,7 +68,7 @@ From Fushimi Require Import Encoding AddRu SubRu TwoProduct MulRu DivRu SqrtRdRu
 From Fushimi Require Limbs KnuthStep Knuth NatOps DyRound DyConv DyIsqrt DyOps DyDriver
   DyConst DyExpRules DyExp DyHyp DyLog DyLogHyp DyConstPi DyAtan DyAsin DyAtanEnclSome DyAtanSome
   DyAsinSome DyWidth DyPiWidth DySeriesWidth DyAtanWidth DyAsinWidth DyAsinEvWidth DyAtanEvWidth
-  DyZivGap DyTrig DyPown DyPowMaybe DyPow
+  DyZivGap DyConstWidth DyExpWidth DyHypWidth DyLogWidth DyLogHypWidth DyTrig DyPown DyPowMaybe DyPow
   DyDriverNear DyExpNear DyLogNear DyAtanNear DyTrigNear DyPowNearExact DyPowNear CrPow DyPoint
   DyPointDec.
 From Fushimi Require RootReal RootRound DyIcbrt DyCbrt DyHypotExact DyHypotOdd DyHypot CrRoot.
@@ -815,6 +817,20 @@ Definition printed := (
   @DyAsinEvWidth.ev_acos_width,
   @DyZivGap.ziv_at_passes_gap,
   @DyZivGap.ziv_near_at_passes_gap,
+  @DyConstWidth.ln2_width,
+  @DyConstWidth.ln10_width,
+  @DyExpWidth.ev_exp_width,
+  @DyExpWidth.ev_exp2_width,
+  @DyExpWidth.ev_exp10_width,
+  @DyHypWidth.ev_cosh_width,
+  @DyHypWidth.ev_sinh_width,
+  @DyHypWidth.ev_tanh_width,
+  @DyLogWidth.ev_ln_width,
+  @DyLogWidth.ev_log2_width,
+  @DyLogWidth.ev_log10_width,
+  @DyLogHypWidth.ev_asinh_width,
+  @DyLogHypWidth.ev_acosh_width,
+  @DyLogHypWidth.ev_atanh_width,
   @DyTrig.sin_dir_correct,
   @DyTrig.sin_dir_side,
   @DyTrig.sin_dir_strict,

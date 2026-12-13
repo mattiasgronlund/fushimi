@@ -67,6 +67,18 @@
 // `rocq/theories/ExpIrrational.v`. Other than that, it is not proved that a test passes by the
 // cap of `ziv` or of `ziv_near`, nor that the evaluations do not panic.
 //
+// `rocq/theories/DyExpWidth.v` and `rocq/theories/DyHypWidth.v` prove that the enclosures of
+// the six evaluations at N limbs, at finite arguments, are at most 2^(c - 64 N) |f| wide for
+// the result f, with c = 22 for e^x, 2^x, 10^x and cosh, 97 for sinh and 278 for tanh, from
+// the widths of the operations of `Encl` in `rocq/theories/DyWidth.v` and
+// `rocq/theories/DyWidthMore.v`, of ln 2 and ln 10 in `rocq/theories/DyConstWidth.v` and of
+// `exp_neg` and `expm1_neg` in `rocq/theories/DyExpCoreWidth.v`. The c of sinh and tanh is
+// larger as they take `expm1_neg` at y up to 1 and 2, beyond the y <= ln 2 for which `params`
+// counts the terms of the series. With `rocq/theories/DyZivGap.v`, a test would pass by the cap
+// at an argument whose result is farther than 2^(c - 4096) |f| from every `f64` and, to
+// nearest, from every midpoint of two adjacent `f64`s too, but no theorem states that, and it
+// is not proved of any argument that its result is that far.
+//
 // e^x, 2^x and 10^x try a fast path in double-double after their rules, but before those of 10^x
 // for the integers from 1 to 22 and, to nearest, 23, and of 2^x for the integers, and before
 // `ziv` and `ziv_near` (`fast_exp`), whose rounding tests are in `src/dyadic/fast.rs`. Where a
@@ -176,7 +188,9 @@ pub(super) const POW10: [f64; 23] = [
 // (y / 2^j)^K / K! < 2^-(64 N + 8) for y <= ln 2. Any j from 1 to 16 and any K from 1 to 256
 // give an enclosure, and the proofs bound the exponents of its bounds for those: these make it
 // narrow at little cost, as each halving costs about a bit of the precision of the result, and
-// each term a product and a quotient.
+// each term a product and a quotient. sinh and tanh take `expm1_neg` at y up to 1 and 2, where
+// the terms left out make its enclosure wider: at most 2^(94 - 64 N) and 2^(276 - 64 N) times
+// 1 - e^-y (`expm1_neg_width_1` and `expm1_neg_width_2` in `rocq/theories/DyExpCoreWidth.v`).
 fn params<const N: usize>() -> (i64, u64) {
     match N {
         1 => (4, 11),

@@ -401,6 +401,14 @@ theories/DyAsinWidth.v
 theories/DyAsinEvWidth.v
 theories/DyAtanEvWidth.v
 theories/DyZivGap.v
+theories/DyWidthMore.v
+theories/DyConstWidth.v
+theories/DyExpCoreWidth.v
+theories/DyExpWidth.v
+theories/DyHypWidth.v
+theories/DyLogCoreWidth.v
+theories/DyLogWidth.v
+theories/DyLogHypWidth.v
 theories/DyTrigNear.v
 theories/DyPowNearExact.v
 theories/DyPowNear.v
