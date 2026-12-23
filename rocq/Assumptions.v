@@ -31,7 +31,9 @@
     widths at which a level of Ziv's strategy passes, from [DyWidth.v] to
     [DyZivGap.v], those about the widths of its constants ln 2 and ln 10
     and of its exponential, hyperbolic and logarithmic functions, from
-    [DyWidthMore.v] to [DyLogHypWidth.v],
+    [DyWidthMore.v] to [DyLogHypWidth.v], those about the widths of the
+    reduction and the enclosures of its trigonometric functions, from
+    [DyTrigReduceWidth.v] to [DyTrigTanWidth.v],
     the one about its trigonometric functions,
     [DyTrig.v], those about its powers, [DyPown.v], [DyPowMaybe.v] and
     [DyPow.v], those
@@ -68,7 +70,8 @@ From Fushimi Require Import Encoding AddRu SubRu TwoProduct MulRu DivRu SqrtRdRu
 From Fushimi Require Limbs KnuthStep Knuth NatOps DyRound DyConv DyIsqrt DyOps DyDriver
   DyConst DyExpRules DyExp DyHyp DyLog DyLogHyp DyConstPi DyAtan DyAsin DyAtanEnclSome DyAtanSome
   DyAsinSome DyWidth DyPiWidth DySeriesWidth DyAtanWidth DyAsinWidth DyAsinEvWidth DyAtanEvWidth
-  DyZivGap DyConstWidth DyExpWidth DyHypWidth DyLogWidth DyLogHypWidth DyTrig DyPown DyPowMaybe DyPow
+  DyZivGap DyConstWidth DyExpWidth DyHypWidth DyLogWidth DyLogHypWidth DyTrigReduceWidth
+  DyTrigEvWidth DyTrigTanWidth DyTrig DyPown DyPowMaybe DyPow
   DyDriverNear DyExpNear DyLogNear DyAtanNear DyTrigNear DyPowNearExact DyPowNear CrPow DyPoint
   DyPointDec.
 From Fushimi Require RootReal RootRound DyIcbrt DyCbrt DyHypotExact DyHypotOdd DyHypot CrRoot.
@@ -832,6 +835,10 @@ Definition printed := (
   @DyLogHypWidth.ev_asinh_width,
   @DyLogHypWidth.ev_acosh_width,
   @DyLogHypWidth.ev_atanh_width,
+  @DyTrigReduceWidth.trig_reduce_width,
+  @DyTrigEvWidth.ev_sin_width,
+  @DyTrigEvWidth.ev_cos_width,
+  @DyTrigTanWidth.ev_tan_width,
   @DyTrig.sin_dir_correct,
   @DyTrig.sin_dir_side,
   @DyTrig.sin_dir_strict,

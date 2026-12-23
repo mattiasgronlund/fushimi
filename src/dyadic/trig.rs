@@ -85,6 +85,20 @@
 // the proofs. Other than that, it is not proved that a test passes by the cap of `ziv` or of
 // `ziv_near`, nor that the evaluations do not panic.
 //
+// `rocq/theories/DyTrigEvWidth.v` and `rocq/theories/DyTrigTanWidth.v` prove that the
+// enclosures of the three evaluations at N limbs, at finite arguments (t >= 0 for `Cos`), are
+// at most 2^(c - min(64 N, 3199)) |f| wide for the result f, with c = 63 for sin and cos and
+// 66 for tan (`ev_sin_width`, `ev_cos_width` and `ev_tan_width`), from the width of `reduce`
+// (`trig_reduce_width` in `rocq/theories/DyTrigReduceWidth.v`), that of `series` in
+// `rocq/theories/DyTrigSeriesWidth.v` and those of the operations of `Encl` in
+// `rocq/theories/DyWidth.v`. The bounds stay at 2^(c - 3199) |f| from 50 limbs on, as
+// `reduce` reads at most the 66 limbs of `PI`, and are relative to f at every level, as
+// |ρ| >= 2^-61 wherever k > 0, and δ adds no width where k = 0. The c of tan is larger as it
+// divides by the enclosure of sin ρ for an odd k. With `rocq/theories/DyZivGap.v`, a test
+// would pass by the cap at an argument whose result is farther than 2^(c - 3199) |f| from
+// every `f64` and, to nearest, from every midpoint of two adjacent `f64`s too, but no theorem
+// states that, and it is not proved of any argument that its result is that far.
+//
 // sin, cos and tan try a fast path in double-double after their rules and before `ziv` and
 // `ziv_near` (`fast_sin`, `fast_cos` and `fast_tan`), with the rounding tests for an h of either
 // sign of `src/dyadic/fast.rs`, `round_dir_signed` for cos and tan rounded down or up, and
@@ -209,6 +223,12 @@ fn zeroed(s: &mut [MaybeUninit<u64>]) -> &mut [u64] {
 // P >= 2^(64 L - 1), so that k, the quotient or the quotient plus 1, is at most 2^b. The
 // width that δ adds to ρ is k 2^-(s + 1) rounded up, at most the power of 2
 // 2^(b - 64 L + 1) <= 2^-(64 N - 1) below the cap of 66 limbs, and at most 2^-3199 at it.
+// `trig_reduce_width` in `rocq/theories/DyTrigReduceWidth.v` proves that the enclosure of ρ is
+// at most 4 |ρ| eps + 2^(1 - min(64 N, 3199)) wide, for eps = 2^(1 - 64 N), which bounds the
+// relative error of a rounding at N limbs, and so, as |ρ| >= 2^-61 wherever k > 0 (the
+// header), at most |ρ| (4 eps + 2^(62 - min(64 N, 3199))): relative to ρ, from which
+// `ev_sin_width`, `ev_cos_width` and `ev_tan_width` give 2^(c - min(64 N, 3199)) |f| for
+// c = 63, 63 and 66 (the header).
 fn reduce<const N: usize>(t: f64) -> (u64, bool, Encl<N>) {
     if t <= NO_REDUCE {
         return (0, false, Encl::point(t));

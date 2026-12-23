@@ -409,6 +409,10 @@ theories/DyHypWidth.v
 theories/DyLogCoreWidth.v
 theories/DyLogWidth.v
 theories/DyLogHypWidth.v
+theories/DyTrigReduceWidth.v
+theories/DyTrigSeriesWidth.v
+theories/DyTrigEvWidth.v
+theories/DyTrigTanWidth.v
 theories/DyTrigNear.v
 theories/DyPowNearExact.v
 theories/DyPowNear.v
