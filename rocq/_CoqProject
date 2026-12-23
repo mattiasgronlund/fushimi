@@ -416,6 +416,10 @@ theories/DyTrigTanWidth.v
 theories/DyTrigNear.v
 theories/DyPowNearExact.v
 theories/DyPowNear.v
+theories/DyPowRange.v
+theories/DyPowScaledWidth.v
+theories/DyPowWidth.v
+theories/DyPownWidth.v
 theories/CrPow.v
 theories/RootReal.v
 theories/RootRound.v

@@ -147,6 +147,23 @@
 // proved: the tests check its value, which the step of `ziv_near` at the cap would also give. That
 // a test passes by the cap of `ziv` or of `ziv_near` at the other arguments is not proved, nor that
 // the evaluations do not panic.
+//
+// `rocq/theories/DyPowWidth.v` and `rocq/theories/DyPownWidth.v` prove that the enclosures of
+// `Pow` and `Pown` at N limbs, at a finite x > 0 and a finite y or an n other than 0, are at most
+// 2^(23 - 64 N) x^y and |n| 2^(3 - 64 N) x^n wide, so at most 2^(34 - 64 N) x^n as |n| <= 2^31,
+// relative to the result at every level. `rocq/theories/DyPowRange.v` shows that the `f64`
+// estimate c puts k ln 2 - y ln x in [-2^-10, ln 2 + 2^-10], which with the check |k| <= 2^14 of
+// `to_k` bounds |y ln x|, so that w, a sum of enclosures, is at most 2^(21 - 64 N) wide, from the
+// widths of the operations of `Encl` in `rocq/theories/DyWidth.v` and
+// `rocq/theories/DyWidthMore.v`, of ln 2 in `rocq/theories/DyConstWidth.v`, of `reduce` in
+// `rocq/theories/DyLogCoreWidth.v` and of `mul_f64` in `rocq/theories/DyExpWidth.v`.
+// `rocq/theories/DyPowScaledWidth.v` bounds `scaled` at such a w, from that of `exp_neg` in
+// `rocq/theories/DyExpCoreWidth.v`. The bound of x^n grows with |n|, as each squaring of `powi`
+// doubles the relative distance of the bounds from the power and adds a rounding.
+// With `rocq/theories/DyZivGap.v`, a test would pass by the cap at an argument whose result is
+// farther than 2^-4073 x^y or |n| 2^-4093 x^n from every `f64` and, to nearest, from every
+// midpoint of two adjacent `f64`s too, but no theorem states that, and it is not proved of any
+// argument that its result is that far.
 
 use super::{
     consts::ln2,

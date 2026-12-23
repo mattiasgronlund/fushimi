@@ -36,7 +36,8 @@
     [DyTrigReduceWidth.v] to [DyTrigTanWidth.v],
     the one about its trigonometric functions,
     [DyTrig.v], those about its powers, [DyPown.v], [DyPowMaybe.v] and
-    [DyPow.v], those
+    [DyPow.v], those about the widths of the enclosures of its powers,
+    [DyPowWidth.v] and [DyPownWidth.v], those
     about its functions rounded to nearest, from [DyDriverNear.v] to
     [DyPowNear.v], the one about the signs of [pow] in [src/cr.rs],
     [CrPow.v], those about its roots and the square roots of
@@ -74,6 +75,7 @@ From Fushimi Require Limbs KnuthStep Knuth NatOps DyRound DyConv DyIsqrt DyOps D
   DyTrigEvWidth DyTrigTanWidth DyTrig DyPown DyPowMaybe DyPow
   DyDriverNear DyExpNear DyLogNear DyAtanNear DyTrigNear DyPowNearExact DyPowNear CrPow DyPoint
   DyPointDec.
+From Fushimi Require DyPowWidth DyPownWidth.
 From Fushimi Require RootReal RootRound DyIcbrt DyCbrt DyHypotExact DyHypotOdd DyHypot CrRoot.
 From Fushimi Require FastCbrtNewton FastCbrtStep FastCbrtReduce FastCbrt FastHypotFar FastHypotSum
   FastHypotDd FastHypot.
@@ -857,6 +859,8 @@ Definition printed := (
   @DyPow.pow_dir_exact,
   @DyPowMaybe.maybe_exact_complete,
   @DyPown.pown_dir_exact,
+  @DyPowWidth.ev_pow_width,
+  @DyPownWidth.ev_pown_width,
   @PowFactor.pow2_rational,
   @PowFactor.pow10_rational,
   @ExpIrrational.exp_irrational,
