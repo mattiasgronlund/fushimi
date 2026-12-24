@@ -15,13 +15,14 @@
     e] gives [u128]s [l] and [h] with l 2^e' <= lo 2^e and hi 2^e <= h
     2^e', where e' is e + bit_len hi - 128 ([to_bounds_correct], from
     [AccPowArith.shr_dn_correct] and [shr_up_correct]); and [quot_dn a b]
-    and [quot_up a b] are [u128]s [q] with q b <= a 2^127 and a 2^127 <=
-    q b ([quot_dn_correct], [quot_up_correct]). These two are sound by
-    their last comparisons alone, with the pair [(a >> 1, a << 127)],
-    which is a 2^127: the float guesses of [quot] and [quot_loop] matter
-    only for the range of [q], which [to_u128] and [checked_u 128] keep
-    in [[0, 2^128)]. [Assumptions.v] prints the lemmas of this
-    file that [rocq/README.md] names. *)
+    and [quot_up a b q0] are [u128]s [q] with q b <= a 2^127 and a 2^127
+    <= q b ([quot_dn_correct], [quot_up_correct]), for any seed [q0] of
+    [quot_up]. These two are sound by their last comparisons alone, with
+    the pair [(a >> 1, a << 127)], which is a 2^127: the float guesses of
+    [quot] and [quot_loop] and the seed matter only for the range of [q],
+    which [f64_u128] ([f64_u128_range]) and [checked_u 128] keep in [[0,
+    2^128)]. [Assumptions.v] prints the lemmas of this file that
+    [rocq/README.md] names. *)
 
 From Stdlib Require Import ZArith Reals Lra Lia.
 From Flocq Require Import Core.Core.
@@ -303,10 +304,34 @@ Qed.
 
 (** ** Quotients *)
 
-Local Lemma to_u128_range : forall c, 0 <= DyadicAtan.to_u128 c < 2 ^ 128.
+(** [f64_u128] gives a [u128]: a shift of a [m] below 2^53 to the right,
+    or by at most 75 bits to the left. *)
+Lemma f64_u128_range : forall c, 0 <= DyadicAtan.f64_u128 c < 2 ^ 128.
 Proof.
-  intros c. unfold DyadicAtan.to_u128.
-  destruct c; repeat match goal with |- context [if ?b then _ else _] => destruct b end; lia.
+  intros c. unfold DyadicAtan.f64_u128. cbv zeta.
+  set (b := to_bits c). clearbody b.
+  set (e := Z.min (Z.shiftr b 52) 1150).
+  assert (He : e <= 1150) by apply Z.le_min_r.
+  clearbody e.
+  set (m := Z.lor (Z.land b (2 ^ 52 - 1)) (2 ^ 52)).
+  assert (Hm : 0 <= m < 2 ^ 53).
+  { unfold m. rewrite Z.sub_1_r, <- Z.ones_equiv, Z.land_ones by lia.
+    apply lor_lt; [lia | | lia].
+    pose proof (Z.mod_pos_bound b (2 ^ 52) ltac:(lia)). lia. }
+  clearbody m.
+  destruct (Z.ltb_spec e 1075) as [E1 | E1].
+  { set (k := Z.min (1075 - e) 63).
+    assert (Hk : 0 <= k) by (apply Z.min_glb; lia).
+    clearbody k.
+    rewrite Z.shiftr_div_pow2 by exact Hk.
+    assert (P : 0 < 2 ^ k) by (apply Z.pow_pos_nonneg; lia).
+    pose proof (div_le m (2 ^ k) ltac:(lia) P).
+    split; [apply Z.div_pos |]; lia. }
+  rewrite Z.shiftl_mul_pow2 by lia.
+  assert (P : 2 ^ (e - 1075) <= 2 ^ 75) by (apply Z.pow_le_mono_r; lia).
+  assert (P0 : 0 < 2 ^ (e - 1075)) by (apply Z.pow_pos_nonneg; lia).
+  assert (P128 : 2 ^ 128 = 2 ^ 53 * 2 ^ 75) by reflexivity.
+  nia.
 Qed.
 
 (** Each step of [quot_loop] keeps [q] a [u128] by its [checked_u 128]. *)
@@ -325,10 +350,24 @@ Proof.
     destruct neg; apply checked_u_range in E; lia.
 Qed.
 
+(** Its first step makes [q] a [u128], whatever [q] it starts from. *)
+Local Lemma quot_loop_range_S :
+  forall n a b bf q0 q, DyadicAtan.quot_loop (S n) a b bf q0 = Some q -> 0 <= q < 2 ^ 128.
+Proof.
+  intros n a b bf q0 q H. cbn [DyadicAtan.quot_loop] in H.
+  destruct (DyadicAtan.quot_rem a b q0) as [neg r].
+  match type of H with
+  | (match ?t with Some _ => _ | None => _ end) = _ =>
+      destruct t as [q1 |] eqn:E; [| discriminate H]
+  end.
+  apply (quot_loop_range n a b bf q1 q); [| exact H].
+  destruct neg; apply checked_u_range in E; lia.
+Qed.
+
 Local Lemma quot_range : forall a b q, DyadicAtan.quot a b = Some q -> 0 <= q < 2 ^ 128.
 Proof.
   intros a b q H. unfold DyadicAtan.quot in H. cbv beta zeta in H.
-  exact (quot_loop_range _ _ _ _ _ _ (to_u128_range _) H).
+  exact (quot_loop_range _ _ _ _ _ _ (f64_u128_range _) H).
 Qed.
 
 (** The pair [x] of [quot_dn] and [quot_up], [(a >> 1, a << 127)], is a
@@ -370,22 +409,23 @@ Proof.
 Qed.
 
 Lemma quot_up_correct :
-  forall a b q, 0 <= a < 2 ^ 128 -> 0 <= b < 2 ^ 128 -> DyadicAtan.quot_up a b = Some q ->
+  forall a b q0 q, 0 <= a < 2 ^ 128 -> 0 <= b < 2 ^ 128 -> DyadicAtan.quot_up a b q0 = Some q ->
   0 <= q < 2 ^ 128 /\ a * 2 ^ 127 <= q * b.
 Proof.
-  intros a b q Ha Hb. unfold DyadicAtan.quot_up.
+  intros a b q0 q Ha Hb. unfold DyadicAtan.quot_up.
   destruct (half_pair a Ha) as [Xok Xv].
   set (x := (Z.shiftr a 1, Z.shiftl a 127 mod 2 ^ 128)) in *. cbv zeta.
-  destruct (DyadicAtan.quot a b) as [q0 |] eqn:Q; [| intros H; discriminate H].
-  pose proof (quot_range a b q0 Q) as Hq0.
-  destruct (mul_wide_pair q0 b Hq0 Hb) as [W0ok W0v].
-  rewrite (pair_le_correct _ _ Xok W0ok), W0v, Xv.
-  destruct (Z.leb_spec (a * 2 ^ 127) (q0 * b)) as [C0 | C0].
-  { intros H. apply some_eq in H. subst q. split; [exact Hq0 | exact C0]. }
-  destruct (checked_u 128 (q0 + 1)) as [q1 |] eqn:E; [| intros H; discriminate H].
-  apply checked_u_range in E as [E1 Hq1]. subst q1.
-  destruct (mul_wide_pair (q0 + 1) b Hq1 Hb) as [W1ok W1v].
+  destruct (DyadicAtan.quot_loop 1 a b (DyadicAtan.u128_f64 b) q0) as [q1 |] eqn:Q;
+    [| intros H; discriminate H].
+  pose proof (quot_loop_range_S 0 a b _ q0 q1 Q) as Hq1.
+  destruct (mul_wide_pair q1 b Hq1 Hb) as [W1ok W1v].
   rewrite (pair_le_correct _ _ Xok W1ok), W1v, Xv.
-  destruct (Z.leb_spec (a * 2 ^ 127) ((q0 + 1) * b)) as [C1 | C1]; intros H; [| discriminate H].
-  apply some_eq in H. subst q. split; [exact Hq1 | exact C1].
+  destruct (Z.leb_spec (a * 2 ^ 127) (q1 * b)) as [C1 | C1].
+  { intros H. apply some_eq in H. subst q. split; [exact Hq1 | exact C1]. }
+  destruct (checked_u 128 (q1 + 1)) as [q2 |] eqn:E; [| intros H; discriminate H].
+  apply checked_u_range in E as [E2 Hq2]. subst q2.
+  destruct (mul_wide_pair (q1 + 1) b Hq2 Hb) as [W2ok W2v].
+  rewrite (pair_le_correct _ _ Xok W2ok), W2v, Xv.
+  destruct (Z.leb_spec (a * 2 ^ 127) ((q1 + 1) * b)) as [C2 | C2]; intros H; [| discriminate H].
+  apply some_eq in H. subst q. split; [exact Hq2 | exact C2].
 Qed.

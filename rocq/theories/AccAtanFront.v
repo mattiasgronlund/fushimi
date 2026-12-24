@@ -42,12 +42,6 @@ Proof.
   apply some_eq in H. split; [symmetry; exact H | lia].
 Qed.
 
-Local Lemma to_u128_range : forall c, (0 <= DyadicAtan.to_u128 c < 2 ^ 128)%Z.
-Proof.
-  intros c. unfold DyadicAtan.to_u128.
-  destruct c; repeat match goal with |- context [if ?b then _ else _] => destruct b end; lia.
-Qed.
-
 Local Lemma pow2_R : forall s, (0 <= s)%Z -> IZR (2 ^ s) = bpow radix2 s.
 Proof. intros s Hs. change (2 ^ s)%Z with (Zpower radix2 s). apply IZR_Zpower. exact Hs. Qed.
 
@@ -206,7 +200,7 @@ Proof.
   | (match ?t with Some _ => _ | None => _ end) = _ =>
       destruct t as [s |] eqn:Ls; [| discriminate H]
   end.
-  pose proof (sqrt1m_loop_range _ _ _ _ (to_u128_range _) Ls) as Hs. clear Ls.
+  pose proof (sqrt1m_loop_range _ _ _ _ (f64_u128_range _) Ls) as Hs. clear Ls.
   destruct (checked_u 128 (s + 1)) as [s1 |] eqn:E1; [| discriminate H].
   apply checked_u_range in E1 as [E1 Hs1]. subst s1.
   destruct (checked_u 128 (s + 2)) as [s2 |] eqn:E2; [| discriminate H].

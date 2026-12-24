@@ -93,7 +93,8 @@ pub(super) fn shr_up((hi, lo): (u128, u128), s: i64) -> Option<u128> {
 // product is below 2^s and nothing overflows. `rocq/theories/Model.v` transcribes it
 // (`Wide.mul_dn`) for the proofs of `mul_dn_correct` in `rocq/theories/AccPowArith.v`,
 // `mul_63`, `log_q_step` and `log_q_inv` in `rocq/theories/AccPowLn.v`, `acc_exp_correct` in
-// `rocq/theories/AccPowExp.v` and `mul_127` and `acc_q_step` in `rocq/theories/AccAtanPoly.v`.
+// `rocq/theories/AccPowExp.v` and `mul_127`, `acc_q_step`, `mul_scaled`, `mul64_dn_eq`,
+// `acc_q67_step`, `acc_q_join` and `acc_q_last` in `rocq/theories/AccAtanPoly.v`.
 #[inline(always)]
 pub(super) fn mul_dn(a: u128, b: u128, s: u32) -> u128 {
     let (hi, lo) = mul_wide(a, b);
@@ -104,8 +105,9 @@ pub(super) fn mul_dn(a: u128, b: u128, s: u32) -> u128 {
 // overflow: `mul_dn` plus 1 where a bit that it drops is set. `rocq/theories/Model.v`
 // transcribes it (`Wide.mul_up`) for the proofs of `mul_up_correct` in
 // `rocq/theories/AccPowArith.v`, `mul_63`, `log_q_step` and `log_q_inv` in
-// `rocq/theories/AccPowLn.v`, `acc_exp_correct` in `rocq/theories/AccPowExp.v` and `mul_127`
-// and `acc_q_step` in `rocq/theories/AccAtanPoly.v`.
+// `rocq/theories/AccPowLn.v`, `acc_exp_correct` in `rocq/theories/AccPowExp.v` and `mul_127`,
+// `acc_q_step`, `mul_scaled`, `mul64_up_eq`, `acc_q67_step`, `acc_q_join` and `acc_q_last` in
+// `rocq/theories/AccAtanPoly.v`.
 #[inline(always)]
 pub(super) fn mul_up(a: u128, b: u128, s: u32) -> u128 {
     let (hi, lo) = mul_wide(a, b);

@@ -136,10 +136,12 @@ pub(super) fn mul_hi(a: Pair, b: Pair, up: bool) -> Pair {
 // below by the q2l of `quot_dn` and above by q2h = q2l + 2, so that Q = q1 2^127 + r 2^127 / b
 // is in [q1 2^127 + q2l, q1 2^127 + q2h], below 2^255 + 2. The `quot` of `quot_dn` is within
 // about 1 of r 2^127 / b, and q2l is that or, where that is above, one less, so that q2l + 2 is
-// above r 2^127 / b, but nothing rests on that: q2h b >= r 2^127 is checked exactly. One
-// division gives both bounds, 2 apart, which is nothing beside the 2^64 or so that the bounds
-// at 2^-190 drop. `rocq/theories/Model.v` transcribes it (`DyadicAtan.wide_quot`) for the proof
-// of `wide_quot_correct` in `rocq/theories/AccAtan2Arith.v`, from `quot_dn_correct` of
+// above r 2^127 / b, but nothing rests on that: q2h b >= r 2^127 is checked exactly. Only where
+// a 2^127 / b or r 2^127 / b is within 2^76 of 2^128 may `quot` be further off, by about 2^25,
+// or `None` (its comment says why): where it is `None` or a check fails, the stage declines. One
+// division gives both bounds, 2 apart, which is nothing beside the 2^64 or so that the bounds at
+// 2^-190 drop. `rocq/theories/Model.v` transcribes it (`DyadicAtan.wide_quot`) for the proof of
+// `wide_quot_correct` in `rocq/theories/AccAtan2Arith.v`, from `quot_dn_correct` of
 // `rocq/theories/AccAtanArith.v`. `pub(super)` for the test `wide_quot_exact` of
 // `src/dyadic/atan/tests.rs`, which checks it with `rug`'s integers.
 #[inline(always)]
@@ -289,7 +291,7 @@ fn wide_angle(n: Bounds, d: Bounds, q: f64) -> Option<(Pair, Pair)> {
         // to 2^128. For the `f64`s of `acc_atan2`, n and d are m 2^75 with 75 zero bits at the
         // bottom, and so are A and B, below 2^200, of which `to_bounds` drops at most 72 bits:
         // it rounds nothing, al = ah and bl = bh, and |u| = Q 2^(ea - eb - 254) for the Q of
-        // one long division, between 2^253 and 2^255.
+        // one long division, between 2^253 and 2^255. Just below 2^255, `wide_quot` may decline.
         let (al, ah, ea) = to_bounds(al, ah, ea)?;
         let (bl, bh, eb) = to_bounds(bl, bh, eb)?;
         // An exact check: no `f64`s give bounds that differ here.

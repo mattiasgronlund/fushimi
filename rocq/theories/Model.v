@@ -5451,6 +5451,11 @@ Definition limbs_pair (r : list Z) : Pair :=
     [0..=8], so that [ACC_C[0]] is 2^127. *)
 Definition ACC_C (k : nat) : Z := 2 ^ 127 / (2 * Z.of_nat k + 1).
 
+(** [ACC_C67 j] is [ACC_C67[j]], 2^67 / (2(5 + j) + 1) rounded down for
+    [j] in [0..=3], where [as u64] is [mod 2 ^ 64]. [AccAtanPoly.v] bounds
+    it ([acc_c67_bounds]). *)
+Definition ACC_C67 (j : nat) : Z := (2 ^ 67 / (2 * Z.of_nat j + 11)) mod 2 ^ 64.
+
 (** [V_MAX], 2^113 + 2^94, and [TINY_ACOS], 2^-74. *)
 Definition V_MAX : Z := 2 ^ 113 + 2 ^ 94.
 Definition tiny_acos : f64 := from_bits 0x3b50000000000000.
@@ -5500,20 +5505,31 @@ Definition bit_len (p : Pair) : Z :=
   let '(hi, lo) := p in
   if negb (hi =? 0) then 256 - leading_zeros 128 hi else 128 - leading_zeros 128 lo.
 
-(** [k as f64] for a [u128] [k], which rounds to nearest, ties to even,
-    as [of_u64], and [c as u128], which saturates, and is 0 for NaN. *)
-Definition of_u128 (k : Z) : f64 := binary_normalize 53 1024 _ _ mode_NE k 0 false.
+(** [TWO_64]: 2^64. *)
+Definition two_64 : f64 := from_bits 0x43f0000000000000.
 
-Definition to_u128 (c : f64) : Z :=
-  match c with
-  | B754_infinity s => if s then 0 else 2 ^ 128 - 1
-  | _ => Z.max 0 (Z.min (2 ^ 128 - 1) (Btrunc c))
-  end.
+(** [fn u128_f64(x: u128) -> f64], where [as f64] of a [u64] is [of_u64]
+    and [x as u64] is [x mod 2 ^ 64]. *)
+Definition u128_f64 (x : Z) : f64 :=
+  add (mul (of_u64 (Z.shiftr x 64)) two_64) (of_u64 (x mod 2 ^ 64)).
 
-(** [fn pair_f64((hi, lo): Pair) -> f64], where [hi as f64] and [lo as
-    f64] are [of_u128]. *)
+(** [fn f64_u128(c: f64) -> u128], where [(b >> 52).min(1150) as u32] is
+    [Z.min (Z.shiftr b 52) 1150], [b & ((1 << 52) - 1) | 1 << 52] is
+    [Z.lor (Z.land b (2 ^ 52 - 1)) (2 ^ 52)], [m >> (1075 - e).min(63)]
+    shifts the [u64] [m] by less than 64, and [u128::from(m) << (e -
+    1075)] drops no bit, as [m < 2^53] and [e - 1075 <= 75].
+    [AccAtanArith.v] proves that it is a [u128] ([f64_u128_range]), and no
+    proof needs more of its value. *)
+Definition f64_u128 (c : f64) : Z :=
+  let b := to_bits c in
+  let e := Z.min (Z.shiftr b 52) 1150 in
+  let m := Z.lor (Z.land b (2 ^ 52 - 1)) (2 ^ 52) in
+  if e <? 1075 then Z.shiftr m (Z.min (1075 - e) 63)
+  else Z.shiftl m (e - 1075).
+
+(** [fn pair_f64((hi, lo): Pair) -> f64] *)
 Definition pair_f64 (p : Pair) : f64 :=
-  let '(hi, lo) := p in add (mul (of_u128 hi) two_128) (of_u128 lo).
+  let '(hi, lo) := p in add (mul (u128_f64 hi) two_128) (u128_f64 lo).
 
 (** [fn to_bounds(lo: Pair, hi: Pair, e: i64) -> Option<Bounds>] *)
 Definition to_bounds (lo hi : Pair) (e : Z) : option Bounds :=
@@ -5529,15 +5545,16 @@ Definition quot_rem (a b q : Z) : bool * f64 :=
   let p := Wide.mul_wide q b in
   if pair_lt x p then (true, pair_f64 (sub_pair p x)) else (false, pair_f64 (sub_pair x p)).
 
-(** The loop [for _ in 0..2] of [quot], run [n] times, where [r / bf] is
-    [div r bf], and [q.checked_sub(c)] and [q.checked_add(c)] are
-    [checked_u 128]. *)
+(** [fn quot_loop(a: u128, b: u128, bf: f64, mut q: u128, n: u32) ->
+    Option<u128>], with [n] first, as a [nat], where [r / bf] is [div r
+    bf], and [q.checked_sub(c)] and [q.checked_add(c)] are [checked_u
+    128]. *)
 Fixpoint quot_loop (n : nat) (a b : Z) (bf : f64) (q : Z) : option Z :=
   match n with
   | O => Some q
   | S j =>
       let '(neg, r) := quot_rem a b q in
-      let c := to_u128 (div r bf) in
+      let c := f64_u128 (div r bf) in
       let* q := if neg then checked_u 128 (q - c) else checked_u 128 (q + c) in
       quot_loop j a b bf q
   end.
@@ -5545,15 +5562,16 @@ Fixpoint quot_loop (n : nat) (a b : Z) (bf : f64) (q : Z) : option Z :=
 (** [fn quot(a: u128, b: u128) -> Option<u128>], where [TWO_128 / 2.0] is
     [div two_128 DyadicExp.two]. *)
 Definition quot (a b : Z) : option Z :=
-  let bf := of_u128 b in
-  let q := to_u128 (mul (div (of_u128 a) bf) (div two_128 DyadicExp.two)) in
+  let bf := u128_f64 b in
+  let q := f64_u128 (mul (div (u128_f64 a) bf) (div two_128 DyadicExp.two)) in
   quot_loop 2 a b bf q.
 
 (** [fn quot_dn(a: u128, b: u128) -> Option<u128>] and [fn quot_up(a:
-    u128, b: u128) -> Option<u128>], where [failed()] is [None], the [&&]
-    of [quot_dn], whose right side is not evaluated where its left is
-    false, is [&&] of [bool]s, and [q.checked_add(1)] is [checked_u
-    128]. *)
+    u128, b: u128, q0: u128) -> Option<u128>], where [failed()] is [None],
+    [quot_loop(a, b, u128_f64(b), q0, 1)] is [quot_loop 1 a b (u128_f64
+    b) q0], the [&&] of [quot_dn], whose right side is not evaluated where
+    its left is false, is [&&] of [bool]s, and [q.checked_add(1)] is
+    [checked_u 128]. *)
 Definition quot_dn (a b : Z) : option Z :=
   let x := (Z.shiftr a 1, Z.shiftl a 127 mod 2 ^ 128) in
   let* q := quot a b in
@@ -5561,32 +5579,66 @@ Definition quot_dn (a b : Z) : option Z :=
   else if negb (q =? 0) && pair_le (Wide.mul_wide (q - 1) b) x then Some (q - 1)
   else None.
 
-Definition quot_up (a b : Z) : option Z :=
+Definition quot_up (a b q0 : Z) : option Z :=
   let x := (Z.shiftr a 1, Z.shiftl a 127 mod 2 ^ 128) in
-  let* q := quot a b in
+  let* q := quot_loop 1 a b (u128_f64 b) q0 in
   if pair_le x (Wide.mul_wide q b) then Some q
   else
     let* q := checked_u 128 (q + 1) in
     if pair_le x (Wide.mul_wide q b) then Some q else None.
 
-(** The loop [for &c in ACC_C[..8].iter().rev() { (sl, sh) = (c -
+(** [fn mul64_dn(a: u64, b: u64, s: u32) -> u128] and [fn mul64_up(a:
+    u64, b: u64, s: u32) -> u128], where [u128::from(a) * u128::from(b)]
+    is [a * b], below 2^128, [(1 << s) - 1] is [2 ^ s - 1], as [s] is
+    below 128 where they are called, and [u128::from(p & ((1 << s) - 1) !=
+    0)] is 1 where the [&] is not 0, else 0. [AccAtanPoly.v] proves them
+    equal to [Wide.mul_dn] and [Wide.mul_up] of the same values
+    ([mul64_dn_eq] and [mul64_up_eq]). *)
+Definition mul64_dn (a b s : Z) : Z := Z.shiftr (a * b) s.
+
+Definition mul64_up (a b s : Z) : Z :=
+  let p := a * b in
+  Z.shiftr p s + (if Z.land p (2 ^ s - 1) =? 0 then 0 else 1).
+
+(** The loop [for &c in ACC_C67[..3].iter().rev() { (tl, th) = (c -
+    mul64_up(wh, th, 77) as u64, c + 1 - mul64_dn(wl, tl, 77) as u64); }]
+    of [acc_q], run [n] times from [ACC_C67[n - 1]] down to [ACC_C67[0]],
+    where [as u64] is [mod 2 ^ 64]. [AccAtanPoly.v] proves that it does
+    not overflow and bounds it ([acc_q67_step] and [acc_q67_inv]). *)
+Fixpoint acc_q67_loop (n : nat) (wl wh tl th : Z) : Z * Z :=
+  match n with
+  | O => (tl, th)
+  | S j =>
+      let c := ACC_C67 j in
+      acc_q67_loop j wl wh (c - mul64_up wh th 77 mod 2 ^ 64)
+        (c + 1 - mul64_dn wl tl 77 mod 2 ^ 64)
+  end.
+
+(** The loop [for &c in ACC_C[1..4].iter().rev() { (sl, sh) = (c -
     mul_up(vh, sh, 127), c + 1 - mul_dn(vl, sl, 127)); }] of [acc_q], run
-    [n] times from [ACC_C[n - 1]] down. [AccAtanPoly.v] proves that it
-    does not overflow and bounds it ([acc_q_correct]). *)
+    [n] times from [ACC_C[n]] down to [ACC_C[1]]. [AccAtanPoly.v] proves
+    that it does not overflow and bounds it ([acc_q_inv] and
+    [acc_q_correct]). *)
 Fixpoint acc_q_loop (n : nat) (vl vh sl sh : Z) : Z * Z :=
   match n with
   | O => (sl, sh)
   | S k =>
-      let c := ACC_C k in
+      let c := ACC_C (S k) in
       acc_q_loop k vl vh (c - Wide.mul_up vh sh 127) (c + 1 - Wide.mul_dn vl sl 127)
   end.
 
-(** [fn acc_q(vl: u128, vh: u128) -> (u128, u128)]: the loop from
-    [(ACC_C[8], ACC_C[8] + 1)], then the remainder [sl - 1].
+(** [fn acc_q(vl: u128, vh: u128) -> (u128, u128)]: the steps in [u64]s
+    from [(ACC_C67[3], ACC_C67[3] + 1)] for [k] from 7 down to 5, the step
+    for [k = 4] from them, the loop for [k] from 3 down to 1, then the last
+    step, [k = 0]. [as u64] is [mod 2 ^ 64] and [1 << 50] is [2 ^ 50].
     [AccAtanPoly.v] bounds it ([acc_q_atan]). *)
 Definition acc_q (vl vh : Z) : Z * Z :=
-  let '(sl, sh) := acc_q_loop 8 vl vh (ACC_C 8) (ACC_C 8 + 1) in
-  (sl - 1, sh).
+  let wl := Z.shiftr vl 50 mod 2 ^ 64 in
+  let wh := Z.shiftr (vh + 2 ^ 50 - 1) 50 mod 2 ^ 64 in
+  let '(tl, th) := acc_q67_loop 3 wl wh (ACC_C67 3) (ACC_C67 3 + 1) in
+  let '(sl, sh) :=
+    acc_q_loop 3 vl vh (ACC_C 4 - mul64_up wh th 17) (ACC_C 4 + 1 - mul64_dn wl tl 17) in
+  (ACC_C 0 - Wide.mul_up vh sh 127 - 1, ACC_C 0 - Wide.mul_dn vl sl 127).
 
 (** [fn atan_small(ql: u128, qh: u128, e: i64) -> Option<(Pair, Pair)>],
     where [u32::try_from(-63 - e).ok()] is [checked_u 32 (-63 - e)].
@@ -5642,7 +5694,7 @@ Definition acc_angle (n d : Bounds) (q : f64) : option (Pair * Pair) :=
       let* (al, ah, ea) := to_bounds al ah ea in
       let* (bl, bh, eb) := to_bounds bl bh eb in
       let* ql := quot_dn al bh in
-      let* qh := quot_up ah bl in
+      let* qh := quot_up ah bl ql in
       atan_small ql qh (ea - eb - 127) in
   let t := limbs_pair (nth (Z.to_nat i) ACC_ATAN nil) in
   let t1 := add_pair t (0, 1) in
@@ -5712,9 +5764,9 @@ Definition acc_split (t : f64) : Z * Z :=
   let b := to_bits t in
   (Z.lor (Z.land b (2 ^ 52 - 1)) (2 ^ 52), 1075 - Z.shiftr b 52).
 
-(** The loop [for _ in 0..2] of [sqrt1m], run [n] times, where [2.0 * s
-    as f64] is [mul DyadicExp.two (of_u128 s)], [as u128] is [to_u128],
-    and [s.checked_sub(c)] and [s.checked_add(c)] are [checked_u 128]. *)
+(** The loop [for _ in 0..2] of [sqrt1m], run [n] times, where [2.0 *
+    u128_f64(s)] is [mul DyadicExp.two (u128_f64 s)], and [s.checked_sub(c)]
+    and [s.checked_add(c)] are [checked_u 128]. *)
 Fixpoint sqrt1m_loop (n : nat) (w : Pair) (s : Z) : option Z :=
   match n with
   | O => Some s
@@ -5722,7 +5774,7 @@ Fixpoint sqrt1m_loop (n : nat) (w : Pair) (s : Z) : option Z :=
       let p := Wide.mul_wide s s in
       let '(neg, r) :=
         if pair_lt w p then (true, pair_f64 (sub_pair p w)) else (false, pair_f64 (sub_pair w p)) in
-      let c := to_u128 (div r (mul DyadicExp.two (of_u128 s))) in
+      let c := f64_u128 (div r (mul DyadicExp.two (u128_f64 s))) in
       let* s := if neg then checked_u 128 (s - c) else checked_u 128 (s + c) in
       sqrt1m_loop j w s
   end.
@@ -5739,7 +5791,7 @@ Definition sqrt1m (m k : Z) : option Bounds :=
   let w := sub_pair (shl_pair (0, 1) (2 * k)) (Wide.mul_wide m m) in
   let h := (254 - bit_len w) / 2 in
   let w := shl_pair w (2 * h) in
-  let s := to_u128 (fsqrt (pair_f64 w)) in
+  let s := f64_u128 (fsqrt (pair_f64 w)) in
   let* s := sqrt1m_loop 2 w s in
   let sq := fun s => Wide.mul_wide s s in
   let* s1 := checked_u 128 (s + 1) in

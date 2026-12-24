@@ -3731,9 +3731,9 @@ mod mpfr {
         // h=126.
         (ATAN, 1, 14, &[8.940696716310023e-7]),
         (ATAN, 2, 9, &[]),
-        // h=126, in both directions.
+        // h=126.
         (ASIN, 0, 36, &[1.7881393432608611e-6]),
-        (ASIN, 1, 36, &[1.7881393432608611e-6]),
+        (ASIN, 1, 36, &[]),
         (ASIN, 2, 20, &[]),
         (ACOS, 0, 21, &[]),
         (ACOS, 1, 21, &[]),
@@ -3764,6 +3764,157 @@ mod mpfr {
             .map(|&(i, r, n, left)| (i, r, n, left.to_vec()))
             .collect();
         assert!(found == pins, "not as `ACC_PINS` has it: found {found:?}");
+    }
+
+    // `ACC_C67` of `src/dyadic/atan/acc.rs` is floor(2^67 / (2k + 1)) for k = j + 5 and j from 0
+    // to 3: c (2k + 1) <= 2^67 < (c + 1) (2k + 1) for each entry c, in `rug`'s integers.
+    #[test]
+    fn acc_c67_exact() {
+        use rug::Integer;
+        let top = Integer::from(1) << 67u32;
+        for (j, &c) in acc::ACC_C67.iter().enumerate() {
+            let d = 2 * j as u32 + 11;
+            let c = Integer::from(c);
+            assert!(
+                Integer::from(&c * d) <= top && (Integer::from(&c + 1u32) * d) > top,
+                "ACC_C67[{j}] = {c} is not floor(2^67 / {d})"
+            );
+        }
+    }
+
+    // `mul64_dn` and `mul64_up` of `src/dyadic/atan/acc.rs` give floor(a b / 2^s) and
+    // ceil(a b / 2^s), as `rug`'s integers compute them, at the shifts 17 and 77 of `acc_q`, at
+    // the ends 1 and 127 of their range and at random ones, for a and b of 0, 1, 2^62,
+    // 2^63 + 2^44, the largest `wh` of `acc_q`, and 2^64 - 1, and at random. Where a b is a
+    // multiple of 2^s, both are a b / 2^s, with no 1 added.
+    #[test]
+    fn mul64_exact() {
+        use rug::Integer;
+        let check = |a: u64, b: u64, s: u32| {
+            let p = Integer::from(a) * b;
+            let floor = Integer::from(&p >> s);
+            let ceil = (p + ((Integer::from(1) << s) - 1u32)) >> s;
+            let (dn, up) = (acc::mul64_dn(a, b, s), acc::mul64_up(a, b, s));
+            assert!(
+                floor == dn && ceil == up,
+                "mul64_dn and mul64_up({a:#x}, {b:#x}, {s}) = {dn}, {up}, not {floor}, {ceil}"
+            );
+            (dn, up)
+        };
+        let mut rng = Rng(217);
+        let ends = [0, 1, 1 << 62, (1 << 63) + (1 << 44), u64::MAX];
+        let mut args: Vec<(u64, u64)> = ends
+            .iter()
+            .flat_map(|&a| ends.iter().map(move |&b| (a, b)))
+            .collect();
+        for _ in 0..20_000 {
+            let (a, b) = (rng.next(), rng.next());
+            let end = ends[rng.below(5) as usize];
+            args.extend([(a, b), (a >> rng.below(64), b >> rng.below(64)), (a, end)]);
+        }
+        for (a, b) in args {
+            for s in [17, 77, 1, 127, 1 + rng.below(127) as u32] {
+                check(a, b, s);
+            }
+            // a and b with their low i and j bits cleared: a b is a multiple of 2^(i + j).
+            let (i, j) = (rng.below(64) as u32, 1 + rng.below(63) as u32);
+            let (dn, up) = check(a >> i << i, b >> j << j, i + j);
+            assert!(dn == up, "mul64_up adds 1 to an exact {dn}");
+        }
+    }
+
+    // `u128_f64` of `src/dyadic/atan/acc.rs` is within 2^-52 (1 + 2^-40) x of each x, as `rug`'s
+    // integers compute it, and x itself below 2^53: at the ends of the ranges of its two halves
+    // and at random x of random lengths.
+    #[test]
+    fn u128_f64_close() {
+        use rug::Integer;
+        let mut rng = Rng(218);
+        let mut args = vec![
+            0,
+            1,
+            (1 << 53) - 1,
+            1 << 53,
+            u128::from(u64::MAX),
+            1 << 64,
+            1 << 127,
+            u128::MAX,
+        ];
+        for _ in 0..100_000 {
+            let x = u128::from(rng.next()) << 64 | u128::from(rng.next());
+            args.push(x >> rng.below(128));
+        }
+        for x in args {
+            let f = acc::u128_f64(x);
+            assert!(f.fract() == 0.0, "u128_f64({x:#x}) = {f:e} is no integer");
+            let v = Integer::from_f64(f).expect("u128_f64 is finite");
+            let x = Integer::from(x);
+            let err = Integer::from(&v - &x).abs();
+            assert!(
+                err.clone() << 52u32 <= Integer::from(&x >> 40u32) + &x,
+                "u128_f64({x:#x}) = {f:e} is {err} away"
+            );
+            assert!(
+                err == 0 || x >= 1u64 << 53,
+                "u128_f64({x:#x}) = {f:e} is not exact"
+            );
+        }
+        assert_eq!(acc::u128_f64(u128::MAX), TWO_128);
+    }
+
+    // `f64_u128` of `src/dyadic/atan/acc.rs` gives the integer part of c for c in [0, 2^128), as
+    // `rug`'s integers compute it, below 1 included, and elsewhere m 2^75 with m the significand
+    // of c with the leading 1, as its comment says: 2^127 at 2^128 and at +∞, and the same for
+    // -0.0, for negative c and for a NaN. At the ends of these ranges and at random c of random
+    // exponents.
+    #[test]
+    fn f64_u128_exact() {
+        use rug::Integer;
+        let mut rng = Rng(219);
+        // c in [0, 2^128) has a biased exponent up to 1150.
+        let mut inside = vec![
+            0.0,
+            f64::from_bits(1),
+            f64::MIN_POSITIVE,
+            0.5,
+            next_down(1.0),
+            1.0,
+            next_down(2.0),
+            (1u64 << 52) as f64,
+            (1u64 << 53) as f64,
+            (1u64 << 63) as f64,
+            (1u128 << 64) as f64,
+            (1u128 << 127) as f64,
+            next_down(TWO_128),
+        ];
+        let mut outside = vec![
+            (TWO_128, 1 << 127),
+            (f64::INFINITY, 1 << 127),
+            (-0.0, 1 << 127),
+            (-1.0, 1 << 127),
+            (-1.5, 3 << 126),
+            (f64::NEG_INFINITY, 1 << 127),
+            (f64::MAX, ((1 << 53) - 1) << 75),
+            (f64::NAN, 3 << 126),
+        ];
+        for _ in 0..50_000 {
+            let m = rng.next() >> 12;
+            inside.push(f64::from_bits(rng.below(1151) << 52 | m));
+            inside.push(f64::from_bits((1020 + rng.below(131)) << 52 | m));
+            // From 2^128 up, NaNs included, and with the sign bit set.
+            let e = [1151 + rng.below(897), 2048 + rng.below(2048)][rng.below(2) as usize];
+            outside.push((f64::from_bits(e << 52 | m), u128::from(1 << 52 | m) << 75));
+        }
+        for c in inside {
+            let got = acc::f64_u128(c);
+            // `from_f64` rounds toward 0.
+            let want = Integer::from_f64(c).expect("c is finite");
+            assert!(want == got, "f64_u128({c:e}) = {got}, not {want}");
+        }
+        for (c, want) in outside {
+            let got = acc::f64_u128(c);
+            assert!(got == want, "f64_u128({c:e}) = {got:#x}, not {want:#x}");
+        }
     }
 
     // `WIDE_C` of `src/dyadic/atan/acc_atan2.rs` is floor(2^255 / (2k + 1)) for k from 0 to 3:
@@ -3898,7 +4049,11 @@ mod mpfr {
     // (ql + 2) b, as `rug`'s integers compute them, and no exact check of it fails
     // (`check_failures`), for a and b of [2^127, 2^128): m 2^75 for the 53-bit m of `f64`s, and
     // with all their bits random, each at random, with a = b, with a = 2^127 and with
-    // b = 2^128 - 1, and at the ends of the range.
+    // b = 2^128 - 1, and at the ends of the range. It may be `None` only where the quotient of one
+    // of its two divisions, a 2^127 / b or r 2^127 / b, is at least 2^128 - 3 2^74 - 2^65, as the
+    // comment in `quot` of `src/dyadic/atan/acc.rs` says. The test takes a = 2^128 - 1 with
+    // b = 2^127, where it is `None`, and other a and b on both sides of the ends of the range
+    // where that can happen.
     #[test]
     fn wide_quot_exact() {
         use rug::Integer;
@@ -3915,10 +4070,37 @@ mod mpfr {
             let (a, b) = (random(), random());
             args.extend([(a, b), (a, a), (one, b), (a, max)]);
         }
+        // `u128_f64` takes a to 2^128 from 2^128 - 2^74 up, and b to 2^127 below
+        // 2^127 + 2^74 + 2^64.
+        let (a_end, b_end) = (max - (1 << 74) + 1, one + (1 << 74) + (1 << 64));
+        for a in [a_end - 1, a_end, max] {
+            args.extend([(a, one), (a, b_end - 1), (a, b_end)]);
+        }
+        for _ in 0..1_000 {
+            let mut random = || (u128::from(rng.next()) << 64 | u128::from(rng.next())) >> 53;
+            args.push((max - random(), one + random()));
+        }
+        // Whether n 2^127 / b >= 2^128 - 3 2^74 - 2^65.
+        let least = (Integer::from(1) << 128u32) - (3u128 << 74) - (1u128 << 65);
+        let near_end = |n: Integer, b: u128| n << 127u32 >= Integer::from(&least * b);
+        let mut declined = vec![];
         check_failures();
         for (a, b) in args {
             let what = format!("wide_quot({a:#x}, {b:#x})");
-            let (ql, qh) = acc_atan2::wide_quot(a, b).expect(&what);
+            let got = acc_atan2::wide_quot(a, b);
+            let failures = check_failures();
+            let Some((ql, qh)) = got else {
+                // r is a 2^127 mod b, or b more where the first quotient is one less than the
+                // integer part.
+                let r = (Integer::from(a) << 127u32) % b + b;
+                assert!(
+                    near_end(Integer::from(a), b) || near_end(r, b),
+                    "{what} is `None`, with {failures} failed checks"
+                );
+                declined.push((a, b));
+                continue;
+            };
+            assert_eq!(failures, 0, "{what}: an exact check failed");
             let (ql, qh) = (int(ql), int(qh));
             assert!(qh == Integer::from(&ql + 2u32), "{what}: [{ql}, {qh}]");
             let q = Integer::from(a) << 254u32;
@@ -3927,7 +4109,10 @@ mod mpfr {
                 "{what} does not hold a 2^254 / b"
             );
         }
-        assert_eq!(check_failures(), 0, "wide_quot: an exact check failed");
+        assert!(
+            declined.contains(&(max, one)),
+            "`wide_quot` gives bounds at 2^128 - 1 and 2^127: then allow it no `None`"
+        );
     }
 
     // The arguments of atan2 in `src/cr/tests/mpfr/hard_cases.wc`, as (y, x), each once, in the

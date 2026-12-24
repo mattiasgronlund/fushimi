@@ -8,11 +8,12 @@
 // prove. The test `acc_bounds_hold` of `src/dyadic/atan/tests.rs` checks that the bounds are
 // at most 2^-121 of f(x) apart at its random arguments and at the hard cases of
 // `src/cr/tests/mpfr/hard_cases.wc`, but no proof bounds the width. Of those hard cases, the
-// stage settles all but three of the 195 at which the fast path fails, in the three roundings
-// of atan, asin and acos: 8.940696716310023e-7 for atan toward +∞, and 1.7881393432608611e-6
-// for asin toward -∞ and +∞, whose results are within about 2^-126 of an `f64` or a midpoint,
-// go on to `ziv` (`ACC_PINS`, which the test `acc_settle_pins` checks, with and without an
-// FMA).
+// stage settles all but two of the 195 at which the fast path fails, in the three roundings of
+// atan, asin and acos: 8.940696716310023e-7 for atan toward +∞ and 1.7881393432608611e-6 for
+// asin toward -∞, whose results are within about 2^-126 of an `f64`, go on to `ziv`
+// (`ACC_PINS`, which the test `acc_settle_pins` checks, with and without an FMA).
+// 1.7881393432608611e-6 for asin toward +∞ went on to `ziv` too until the upper bound of the
+// last step of `acc_q` took its coefficient 1 exactly.
 //
 // In a crate that links `cr`, built for haswell, on CORE-MATH's hard cases that the tests use,
 // the stage took the calls of atan from 2,140.11 to 449.27 instructions per call to nearest,
@@ -32,7 +33,18 @@
 // no other set of arguments of the four functions took more instructions or conditional
 // branches, to 0.01 per call, built for haswell and for x86-64, with and without an FMA
 // (cachegrind chase=no, 2026-12-13, against 59d11120). The code of that crate grew by 7,408
-// bytes of `.text`.
+// bytes of `.text`. Then the exact last step of `acc_q`, its steps in `u64`s, the conversions
+// `u128_f64` and `f64_u128`, and the one step of `quot_up` from the quotient of `quot_dn`
+// together took the calls of atan from 430.72 to 316.46 instructions per call to nearest, and
+// from 617.77 and 698.10 to 443.89 and 524.21 toward -∞ and +∞, those of asin from 1,051.30 to
+// 742.51, and from 2,012.99 and 2,011.98 to 1,469.04 and 1,300.74, and those of acos from
+// 1,663.61 to 1,179.34, and from 1,388.95 and 1,388.77 to 971.77 and 971.58, or 24.9 to 35.4 %
+// fewer, with 1.9 to 27.9 fewer conditional branches per call. Those of atan2, whose stage
+// calls `quot_dn`, went from 1,976.34 to 1,820.69, and from 1,542.61 and 1,542.07 to 1,417.44
+// and 1,416.90, or 7.9 to 8.1 % fewer. No other set of arguments of the four functions took
+// more instructions or conditional branches, built for haswell and for x86-64, with and
+// without an FMA (cachegrind chase=no, 2026-12-24, against 71b897b8). The code of that crate
+// grew by 5,064 bytes of `.text`.
 //
 // Each function is K π/2 ± atan(n / d) up to its sign, for n, d >= 0 that its front end gives
 // (`acc_atan`, `acc_asin` and `acc_acos`): n / d = t or 1 / t with t = |x| for atan, and t / r
@@ -59,15 +71,15 @@
 // `rocq/theories/AccAtanArith.v` the comparisons of pairs (`DyadicAtan.pair_lt` and
 // `pair_le`), `add_pair`, `sub_pair`, `shl_pair`, `mul_wide` of two `u128`s as a pair,
 // `scaled`, the pairs of the entries of `ACC_ATAN` and `ACC_PIO2` (`DyadicAtan.limbs_pair`),
-// `bit_len`, `to_bounds`, `quot_dn` and `quot_up`; `rocq/theories/AccAtanPoly.v` `shr_pair`,
-// `atan_small` and the polynomial `acc_q` (`acc_q_correct` and `acc_q_atan`);
-// `rocq/theories/AccAtanAngle.v` `acc_angle` and `acc_turn`; `rocq/theories/AccAtanFront.v`
-// `split` (`DyadicAtan.acc_split`) and `sqrt1m`; and `rocq/theories/AccAtan.v` `pair_dyadic`,
-// `to_dyadics`, `round_dir` and `round_near`, and the stage of atan: `acc_atan_bounds_correct`,
-// that the bounds of `acc_atan_bounds` bound atan x, `acc_atan_dir_correct` and
-// `acc_atan_near_correct`, that a result of `acc_atan_dir` or `acc_atan_near` is atan x
-// rounded, and `acc_atan_dir_some` and `acc_atan_near_some`, that the models of both return at
-// every finite x.
+// `bit_len`, `to_bounds`, the range of `f64_u128` (`f64_u128_range`), `quot_dn` and
+// `quot_up`; `rocq/theories/AccAtanPoly.v` `shr_pair`, `atan_small` and the polynomial `acc_q`
+// (`acc_q_correct` and `acc_q_atan`); `rocq/theories/AccAtanAngle.v` `acc_angle` and
+// `acc_turn`; `rocq/theories/AccAtanFront.v` `split` (`DyadicAtan.acc_split`) and `sqrt1m`; and
+// `rocq/theories/AccAtan.v` `pair_dyadic`, `to_dyadics`, `round_dir` and `round_near`, and the
+// stage of atan: `acc_atan_bounds_correct`, that the bounds of `acc_atan_bounds` bound atan x,
+// `acc_atan_dir_correct` and `acc_atan_near_correct`, that a result of `acc_atan_dir` or
+// `acc_atan_near` is atan x rounded, and `acc_atan_dir_some` and `acc_atan_near_some`, that the
+// models of both return at every finite x.
 // `rocq/theories/AccAtanAsin.v` and `rocq/theories/AccAtanAcos.v` prove the same five of asin
 // and acos. These files build on `rocq/theories/AccPowArith.v` for the operations of
 // `src/dyadic/wide.rs`.
@@ -98,14 +110,31 @@ pub(super) type Bounds = (u128, u128, i64);
 
 // floor(2^127 / (2k + 1)) for k from 0 to 8, the coefficients of the Taylor polynomial of
 // atan u / u in -u^2 at 2^-127, each within 1 below 1 / (2k + 1), and `ACC_C[0]` = 2^127
-// exactly. `rocq/theories/Model.v` transcribes the entries (`DyadicAtan.ACC_C`) for the proofs of
-// `acc_q_correct` and `acc_q_atan` in `rocq/theories/AccAtanPoly.v`.
+// exactly. `acc_q` takes those for k up to 4, and `ACC_C67` the others. `rocq/theories/Model.v`
+// transcribes the entries (`DyadicAtan.ACC_C`) for the proofs of `acc_q_correct` and
+// `acc_q_atan` in `rocq/theories/AccAtanPoly.v`.
 const ACC_C: [u128; 9] = {
     let mut c = [0; 9];
     let mut k = 0;
     while k < 9 {
         c[k] = (1 << 127) / (2 * k as u128 + 1);
         k += 1;
+    }
+    c
+};
+
+// floor(2^67 / (2k + 1)) for k = 5 + j from 5 to 8, the coefficients of `ACC_C` from k = 5 up
+// at 2^-67, from 2^62 to 2^64, each within 1 below 1 / (2k + 1), for the steps of `acc_q` in
+// `u64`s. `rocq/theories/Model.v` transcribes it (`DyadicAtan.ACC_C67`, as a formula) for the
+// proofs of `acc_c67_bounds`, `acc_q67_step` and `acc_q67_inv` in
+// `rocq/theories/AccAtanPoly.v`. `pub(super)` for the test `acc_c67_exact` of
+// `src/dyadic/atan/tests.rs`, which checks it with `rug`'s integers.
+pub(super) const ACC_C67: [u64; 4] = {
+    let mut c = [0; 4];
+    let mut j = 0;
+    while j < 4 {
+        c[j] = ((1 << 67) / (2 * j as u128 + 11)) as u64;
+        j += 1;
     }
     c
 };
@@ -196,13 +225,58 @@ pub(super) fn bit_len((hi, lo): Pair) -> u32 {
     }
 }
 
-// The pair as an `f64`, within 2^-52 of it: hi 2^128 dominates where hi != 0, and lo alone
-// rounds once otherwise. `rocq/theories/Model.v` transcribes it (`DyadicAtan.pair_f64`, with
-// `as f64` as `DyadicAtan.of_u128`) for `quot_rem` and `sqrt1m`, whose proofs in
+// 2^64, exact.
+const TWO_64: f64 = 18_446_744_073_709_551_616.0;
+
+// x as an `f64`, within about 2^-52 of it: each 64-bit half of x rounded once, by the
+// conversion of a `u64`, which is inline, and their sum once more. In place of `x as f64`,
+// which calls compiler-rt's `__floatuntidf`: 36 instructions a call, 12 calls a stage call of
+// atan and 20 of asin and acos, 18 % of the instructions of atan to nearest and 24 % of those
+// of acos on CORE-MATH's hard cases with the conversions of `f64_u128` (callgrind, in a crate
+// that links `cr`, built for haswell, on 59d11120). Nothing rests on its value but how often
+// the checks of `quot_dn`, `quot_up` and `sqrt1m` pass. `rocq/theories/Model.v` transcribes it
+// (`DyadicAtan.u128_f64`) for `pair_f64`, `quot` and `sqrt1m`, whose proofs in
+// `rocq/theories/AccAtanArith.v` and `rocq/theories/AccAtanFront.v` need nothing of its value.
+// `pub(super)` for the test `u128_f64_close` of `src/dyadic/atan/tests.rs`, which checks it
+// with `rug`'s integers.
+#[inline(always)]
+pub(super) fn u128_f64(x: u128) -> f64 {
+    ((x >> 64) as u64) as f64 * TWO_64 + (x as u64) as f64
+}
+
+// c as a `u128`: c rounded toward 0 for c in [0, 2^128), as `c as u128`. With m the
+// significand of c with the leading 1, below 2^53, and e its biased exponent, c is
+// m 2^(e - 1075) from 1 up, and below 1, where e < 1023, the shift right is by 53 or more
+// (by 63 at most, as m is a `u64`), which leaves 0. e is taken at most 1150, and as 1150 where
+// the sign bit is set, so that the shift left is by at most 75 and the result below 2^128 for
+// every c: from 2^128 up, where the sign bit is set, and at +∞ and a NaN, it is m 2^75, not
+// `c as u128`. No caller passes a negative c, +∞ or a NaN, and only `quot` passes 2^128, where
+// its quotient is near 2^128 and the stage may then decline. Nothing rests on the value but how
+// often the exact checks of `quot_dn`, `quot_up` and `sqrt1m` pass. In place of `c as u128`,
+// which calls compiler-rt's `__fixunsdfti`: 20 instructions a call, 6 calls a stage call of
+// atan and 9 of asin and acos (as for `u128_f64`). `rocq/theories/Model.v` transcribes it
+// (`DyadicAtan.f64_u128`) for `quot` and `sqrt1m`, whose proofs need only that it is below
+// 2^128 (`f64_u128_range` in `rocq/theories/AccAtanArith.v`). `pub(super)` for the test
+// `f64_u128_exact` of `src/dyadic/atan/tests.rs`, which checks it with `rug`'s integers.
+#[inline(always)]
+pub(super) fn f64_u128(c: f64) -> u128 {
+    let b = c.to_bits();
+    let e = (b >> 52).min(1150) as u32;
+    let m = b & ((1 << 52) - 1) | 1 << 52;
+    if e < 1075 {
+        u128::from(m >> (1075 - e).min(63))
+    } else {
+        u128::from(m) << (e - 1075)
+    }
+}
+
+// The pair as an `f64`, within about 2^-52 of it: hi 2^128 dominates where hi != 0, and lo
+// alone otherwise. `rocq/theories/Model.v` transcribes it (`DyadicAtan.pair_f64`, with
+// `u128_f64` as `DyadicAtan.u128_f64`) for `quot_rem` and `sqrt1m`, whose proofs in
 // `rocq/theories/AccAtanArith.v` and `rocq/theories/AccAtanFront.v` need nothing of its value.
 #[inline(always)]
 fn pair_f64((hi, lo): Pair) -> f64 {
-    hi as f64 * TWO_128 + lo as f64
+    u128_f64(hi) * TWO_128 + u128_f64(lo)
 }
 
 // The bounds [lo, hi] at 2^e, two pairs, to bounds [lo', hi'] at 2^e' of `u128`s with
@@ -245,9 +319,9 @@ pub(crate) fn check_failures() -> usize {
     FAILED.with(|f| f.replace(0))
 }
 
-// a 2^127 - q b, as whether it is negative and its magnitude as an `f64`, within 2^-52 of it.
-// `rocq/theories/Model.v` transcribes it (`DyadicAtan.quot_rem`) for the proofs of
-// `rocq/theories/AccAtanArith.v`.
+// a 2^127 - q b, as whether it is negative and its magnitude as an `f64`, within about 2^-52 of
+// it (`pair_f64`). `rocq/theories/Model.v` transcribes it (`DyadicAtan.quot_rem`) for the proofs
+// of `rocq/theories/AccAtanArith.v`.
 #[inline(always)]
 fn quot_rem(a: u128, b: u128, q: u128) -> (bool, f64) {
     let x = (a >> 1, a << 127);
@@ -259,21 +333,17 @@ fn quot_rem(a: u128, b: u128, q: u128) -> (bool, f64) {
     }
 }
 
-// An approximation of Q = a 2^127 / b, for 2^127 <= b < 2^128 and a < 2^128, within about 1 of
-// it, or `None` where it is not below 2^128. The `f64` quotient q0 is within 2^-50 Q + 1 <=
-// 2^78 of Q, and each step adds (Q - q) b / b in `f64`, with the remainder (Q - q) b exact
-// (`quot_rem`), which leaves q within 2^-51 |Q - q| + 1 of Q: 2^27 after the first and
-// 1 + 2^-24 after the second. Nothing rests on these bounds but how often the checks of
-// `quot_dn` and `quot_up` pass. `rocq/theories/Model.v` transcribes it (`DyadicAtan.quot`, and
-// its loop as `DyadicAtan.quot_loop`) for the proofs of `rocq/theories/AccAtanArith.v`.
+// n steps toward Q = a 2^127 / b from q, for 2^127 <= b < 2^128, a < 2^128 and bf = b as an
+// `f64` (`u128_f64`), or `None` where q goes out of the range of a `u128`: each adds
+// (Q - q) b / b in `f64`, with the remainder (Q - q) b exact (`quot_rem`), which leaves q
+// within 2^-51 |Q - q| + 1 of Q. `rocq/theories/Model.v` transcribes it
+// (`DyadicAtan.quot_loop`) for the proofs of `quot`, `quot_dn` and `quot_up` in
+// `rocq/theories/AccAtanArith.v` (`quot_loop_range`).
 #[inline(always)]
-fn quot(a: u128, b: u128) -> Option<u128> {
-    let bf = b as f64;
-    // Saturates at u128::MAX, which the steps then bring back where Q < 2^128.
-    let mut q = (a as f64 / bf * (TWO_128 / 2.0)) as u128;
-    for _ in 0..2 {
+fn quot_loop(a: u128, b: u128, bf: f64, mut q: u128, n: u32) -> Option<u128> {
+    for _ in 0..n {
         let (neg, r) = quot_rem(a, b, q);
-        let c = (r / bf) as u128;
+        let c = f64_u128(r / bf);
         q = if neg {
             q.checked_sub(c)?
         } else {
@@ -281,6 +351,24 @@ fn quot(a: u128, b: u128) -> Option<u128> {
         };
     }
     Some(q)
+}
+
+// An approximation of Q = a 2^127 / b, for 2^127 <= b < 2^128 and a < 2^128, within about 1 of
+// it but for some Q within 2^76 of 2^128 (below), or `None` where it is not below 2^128. The
+// `f64` quotient q0 is within about 2^-50 Q + 1 <= 2^78 of Q, and two steps of `quot_loop` leave
+// q within 2^27 of Q after the first and 1 + 2^-24 after the second. Nothing rests on these
+// bounds but how often the checks of `quot_dn` and `quot_up` pass. `rocq/theories/Model.v`
+// transcribes it (`DyadicAtan.quot`) for the proofs of `rocq/theories/AccAtanArith.v`.
+#[inline(always)]
+fn quot(a: u128, b: u128) -> Option<u128> {
+    let bf = u128_f64(b);
+    // The `f64` quotient is at most 2^128, and that only where a rounds to 2^128 and b to 2^127,
+    // so that a >= 2^128 - 2^74, b < 2^127 + 2^74 + 2^64 and Q > 2^128 - 3 2^74 - 2^65. Then
+    // `f64_u128` takes it to 2^127, and the steps take q to 2^128, out of the range of a `u128`,
+    // or leave it only within about 2^25 of Q, so that the exact checks on q may fail. The stage
+    // then declines, and `ziv` or `ziv_near` gives the same result.
+    let q = f64_u128(u128_f64(a) / bf * (TWO_128 / 2.0));
+    quot_loop(a, b, bf, q, 2)
 }
 
 // A q with q b <= a 2^127, that of `quot` or one less, checked exactly, and `None` where neither
@@ -300,13 +388,19 @@ pub(super) fn quot_dn(a: u128, b: u128) -> Option<u128> {
     }
 }
 
-// A q with q b >= a 2^127, that of `quot` or one more, checked exactly, and `None` where neither
-// passes the check or q + 1 overflows. `rocq/theories/Model.v` transcribes it
-// (`DyadicAtan.quot_up`) for the proof of `quot_up_correct` in `rocq/theories/AccAtanArith.v`.
+// A q with q b >= a 2^127, from a seed q0 near Q = a 2^127 / b: one step of `quot_loop` from
+// q0, or one more, checked exactly, and `None` where neither passes the check, or where the step
+// or the one more takes q out of the range of a `u128`. `acc_angle` passes the quotient of
+// `quot_dn` for the lower bound on the same |u|, which is near Q, as the operands differ only by
+// the outward roundings of `to_bounds` and the widths of the bounds on n and d: within a few
+// units where these are exact, as for atan. One step then brings it within about 1 + 2^-50 of Q,
+// where `quot` takes the `f64` quotient and two steps. Any q0 gives a q that passes the check,
+// or `None`. `rocq/theories/Model.v` transcribes it (`DyadicAtan.quot_up`) for the proof of
+// `quot_up_correct` in `rocq/theories/AccAtanArith.v`.
 #[inline(always)]
-pub(super) fn quot_up(a: u128, b: u128) -> Option<u128> {
+fn quot_up(a: u128, b: u128, q0: u128) -> Option<u128> {
     let x = (a >> 1, a << 127);
-    let q = quot(a, b)?;
+    let q = quot_loop(a, b, u128_f64(b), q0, 1)?;
     if mul_wide(q, b) >= x {
         Some(q)
     } else {
@@ -319,25 +413,73 @@ pub(super) fn quot_up(a: u128, b: u128) -> Option<u128> {
     }
 }
 
+// floor(a b / 2^s) for 0 < s < 128: `mul_dn` of the same values, from one product of two
+// `u64`s, which LLVM does not find in `mul_dn`'s product of two `u128`s. `rocq/theories/Model.v`
+// transcribes it (`DyadicAtan.mul64_dn`), and `mul64_dn_eq` in `rocq/theories/AccAtanPoly.v`
+// proves it equal to `Wide.mul_dn` for a, b < 2^64, for the steps of `acc_q` in `u64`s.
+// `pub(super)` for the test `mul64_exact` of `src/dyadic/atan/tests.rs`, which checks it with
+// `rug`'s integers.
+#[inline(always)]
+pub(super) fn mul64_dn(a: u64, b: u64, s: u32) -> u128 {
+    (u128::from(a) * u128::from(b)) >> s
+}
+
+// ceil(a b / 2^s) for 0 < s < 128: `mul_up` of the same values, from one product of two `u64`s,
+// as for `mul64_dn`, plus 1 where a bit that the shift drops is set. `rocq/theories/Model.v`
+// transcribes it (`DyadicAtan.mul64_up`), and `mul64_up_eq` in `rocq/theories/AccAtanPoly.v`
+// proves it equal to `Wide.mul_up` for a, b < 2^64, for the steps of `acc_q` in `u64`s.
+// `pub(super)` for the test `mul64_exact`, as `mul64_dn`.
+#[inline(always)]
+pub(super) fn mul64_up(a: u64, b: u64, s: u32) -> u128 {
+    let p = u128::from(a) * u128::from(b);
+    (p >> s) + u128::from(p & ((1 << s) - 1) != 0)
+}
+
 // Bounds [sl, sh] at 2^-127 on atan u / u for each u >= 0 with v = u^2 in [vl, vh] at 2^-127,
 // for vh <= `V_MAX`: S(v) = sum_{k=0}^{8} (-v)^k / (2k + 1) by Horner's scheme, which takes
 // the bound on each side from the bound of the previous step that minimizes or maximizes it,
-// with each coefficient in [c, c + 1]: s' = c - v s decreases with s and with v. Then
+// with each coefficient in [c, c + 1]: s' = c - v s decreases with s and with v, for k from 8
+// down to 1, and then the last step, k = 0, exact in its coefficient. Then
 // atan u = u S(u^2) - T u^19 with T in [0, 1/19] (`atan_tail_bounds` with n = 9 in
-// `rocq/theories/AtanSeries.v`), and v^9 / 19 < 2^-127, so that atan u / u is in [sl - 1, sh].
-// These cannot overflow: v s < 2^114 2^128, and s stays in [2^122, 2^127 + 1], as c >= 2^127 /
-// 17 > 2^122.9 and v s 2^-127 <= 2^113.01. `rocq/theories/Model.v` transcribes it
-// (`DyadicAtan.acc_q`, and its loop as `DyadicAtan.acc_q_loop`) for the proofs of
-// `acc_q_correct`, of the loop, and `acc_q_atan` in `rocq/theories/AccAtanPoly.v`, and of the
-// bound on xh of `rocq/theories/AccAtanAngle.v` (the comment in `acc_angle`).
+// `rocq/theories/AtanSeries.v`), so that atan u / u is S(v) - T v^9, which the last step bounds.
+// The steps for k from 8 down to 5 take `u64`s, each of whose products is one product of two
+// `u64`s (`mul64_dn` and `mul64_up`): t at 2^-67 from the coefficients of `ACC_C67`, and
+// w = v at 2^-77, [wl, wh] rounded outward from [vl, vh]. wh <= 2^63 + 2^44, and t stays in
+// [2^62, 2^64), as c >= 2^67 / 17 > 2^62.9 and w t 2^-77 < 2^50.01, so that w t < 2^127.01
+// and each `as u64` is exact. Rounding t at 2^-67 and v at 2^-77 there widens the bounds on
+// S(v) by about 2^-135, as the steps from k = 4 down multiply the errors of t and w at k = 4 by
+// about v^4 < 2^-55.9. The step for k = 4 takes w t at 2^-144 to 2^-127, and those down to
+// k = 1 take `u128`s. These cannot overflow: v s < 2^114 2^128, and s stays in
+// [2^122, 2^127 + 1], as c >= 2^127 / 17 > 2^122.9 and v s 2^-127 <= 2^113.01.
+// `rocq/theories/Model.v` transcribes it (`DyadicAtan.acc_q`, its steps in `u64`s as
+// `DyadicAtan.acc_q67_loop` and those for k from 3 down to 1 as `DyadicAtan.acc_q_loop`) for
+// the proofs of `acc_q67_step`, `acc_q67_inv`, `acc_q_last`, `acc_q_correct`, of the loop, and
+// `acc_q_atan` in `rocq/theories/AccAtanPoly.v`, and of the bound on xh of
+// `rocq/theories/AccAtanAngle.v` (the comment in `acc_angle`).
 #[inline(always)]
 fn acc_q(vl: u128, vh: u128) -> (u128, u128) {
-    let (mut sl, mut sh) = (ACC_C[8], ACC_C[8] + 1);
-    for &c in ACC_C[..8].iter().rev() {
+    let (wl, wh) = ((vl >> 50) as u64, ((vh + (1 << 50) - 1) >> 50) as u64);
+    let (mut tl, mut th) = (ACC_C67[3], ACC_C67[3] + 1);
+    for &c in ACC_C67[..3].iter().rev() {
+        (tl, th) = (
+            c - mul64_up(wh, th, 77) as u64,
+            c + 1 - mul64_dn(wl, tl, 77) as u64,
+        );
+    }
+    let (mut sl, mut sh) = (
+        ACC_C[4] - mul64_up(wh, th, 17),
+        ACC_C[4] + 1 - mul64_dn(wl, tl, 17),
+    );
+    for &c in ACC_C[1..4].iter().rev() {
         (sl, sh) = (c - mul_up(vh, sh, 127), c + 1 - mul_dn(vl, sl, 127));
     }
-    // The remainder: atan u / u in [sl, sh] at 2^-127 for u >= 0.
-    (sl - 1, sh)
+    // k = 0: `ACC_C[0]` = 2^127 is 1 exactly, so that the upper bound takes no 1. The lower
+    // bound takes 1 for the remainder T v^9, which only lowers atan u / u and is below
+    // 2^-130.2, as v <= 2^-14 (1 + 2^-19) and so v^9 / 19 < 2^-130.2: below 1 at 2^-127.
+    (
+        ACC_C[0] - mul_up(vh, sh, 127) - 1,
+        ACC_C[0] - mul_dn(vl, sl, 127),
+    )
 }
 
 // Bounds [xl, xh] at 2^-190 on atan |u| for each |u| in [ql, qh] 2^e, from bounds [ql, qh]
@@ -421,7 +563,9 @@ fn acc_angle(n: Bounds, d: Bounds, q: f64) -> Option<(Pair, Pair)> {
         // [bl, bh] 2^eb, ah and bh from 2^127 to 2^128. qh >= ah 2^127 / bh > 2^126.
         let (al, ah, ea) = to_bounds(al, ah, ea)?;
         let (bl, bh, eb) = to_bounds(bl, bh, eb)?;
-        let (ql, qh) = (quot_dn(al, bh)?, quot_up(ah, bl)?);
+        // ql seeds qh (`quot_up`).
+        let ql = quot_dn(al, bh)?;
+        let qh = quot_up(ah, bl, ql)?;
         atan_small(ql, qh, ea - eb - 127)?
     };
     // atan(i / 64) in [t, t + 1] at 2^-190, and atan(n / d) = atan(i / 64) ± atan |u|. Where
@@ -599,8 +743,9 @@ fn sqrt1m(m: u128, k: i64) -> Option<Bounds> {
     // [2^253, 2^254) or [2^252, 2^253). l >= 1, as W > 0, and l <= 2k <= 252.
     let h = (254 - bit_len(w)) / 2;
     let w = shl_pair(w, 2 * h);
-    // `as` saturates, and W' >= 2^252 gives s0 >= 2^126.
-    let mut s = pair_f64(w).sqrt() as u128;
+    // W' in [2^252, 2^254) gives an `f64` root in [2^126, 2^127], where `f64_u128` is
+    // `as u128`, so that s0 >= 2^126.
+    let mut s = f64_u128(pair_f64(w).sqrt());
     for _ in 0..2 {
         let p = mul_wide(s, s);
         let (neg, r) = if p > w {
@@ -608,7 +753,7 @@ fn sqrt1m(m: u128, k: i64) -> Option<Bounds> {
         } else {
             (false, pair_f64(sub_pair(w, p)))
         };
-        let c = (r / (2.0 * s as f64)) as u128;
+        let c = f64_u128(r / (2.0 * u128_f64(s)));
         s = if neg {
             s.checked_sub(c)?
         } else {

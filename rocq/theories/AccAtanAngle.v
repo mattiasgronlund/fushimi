@@ -365,7 +365,7 @@ Local Lemma acc_quot_part :
   B <= IZR (pv bh) * bpow radix2 eb -> IZR (pv bl) * bpow radix2 eb <= B ->
   DyadicAtan.to_bounds al ah ea = Some (al', ah', ea') ->
   DyadicAtan.to_bounds bl bh eb = Some (bl', bh', eb') ->
-  DyadicAtan.quot_dn al' bh' = Some ql -> DyadicAtan.quot_up ah' bl' = Some qh ->
+  DyadicAtan.quot_dn al' bh' = Some ql -> DyadicAtan.quot_up ah' bl' ql = Some qh ->
   DyadicAtan.atan_small ql qh (ea' - eb' - 127) = Some (xl, xh) ->
   pair_ok xl /\ pair_ok xh /\ (pv xh <= 2 ^ 183 + 2 ^ 165)%Z /\
   IZR (pv xl) * bpow radix2 (-190) <= atan (A / B) <= IZR (pv xh) * bpow radix2 (-190).
@@ -375,7 +375,7 @@ intros al ah ea bl bh eb A B al' ah' ea' bl' bh' eb' ql qh xl xh
 destruct (to_bounds_correct al ah ea al' ah' ea' Pal Pah T1) as (Ha1 & Ha2 & _ & La & Ua).
 destruct (to_bounds_correct bl bh eb bl' bh' eb' Pbl Pbh T2) as (Hb1 & Hb2 & _ & Lb & Ub).
 destruct (quot_dn_correct al' bh' ql Ha1 Hb2 Q1) as [Hql Cql].
-destruct (quot_up_correct ah' bl' qh Ha2 Hb1 Q2) as [Hqh Cqh].
+destruct (quot_up_correct ah' bl' ql qh Ha2 Hb1 Q2) as [Hqh Cqh].
 assert (W : bpow radix2 127 * bpow radix2 (ea' - 127) = bpow radix2 ea').
 { rewrite <- bpow_plus. f_equal. ring. }
 assert (Eb : bpow radix2 (ea' - eb' - 127) * bpow radix2 eb' = bpow radix2 (ea' - 127)).
@@ -570,7 +570,7 @@ assert (F2 : pair_ok xl /\ pair_ok xh /\ (pv xh <= 2 ^ 183 + 2 ^ 165)%Z /\
   - destruct (DyadicAtan.to_bounds al ah ea) as [[[al' ah'] ea'] |] eqn:T1; [| discriminate EX].
     destruct (DyadicAtan.to_bounds bl bh eb) as [[[bl' bh'] eb'] |] eqn:T2; [| discriminate EX].
     destruct (DyadicAtan.quot_dn al' bh') as [ql |] eqn:Q1; [| discriminate EX].
-    destruct (DyadicAtan.quot_up ah' bl') as [qh |] eqn:Q2; [| discriminate EX].
+    destruct (DyadicAtan.quot_up ah' bl' ql) as [qh |] eqn:Q2; [| discriminate EX].
     exact (acc_quot_part al ah ea bl bh eb A B al' ah' ea' bl' bh' eb' ql qh xl xh
              Pal Pah Pbl Pbh HA0 HB0 HA2 HA1 HB2 HB1 T1 T2 Q1 Q2 EX). }
 clear EX.
