@@ -4,8 +4,9 @@
     return, where they return, their function at finite arguments of its
     domain rounded to nearest as [near_round] says: the loop by
     [ziv_near_strict_correct] and the enclosures of [DyAtan.v] and
-    [DyAsin.v], the accurate stage of [atan], [asin] and [acos] before it
-    by [AccAtan.v], [AccAtanAsin.v] and [AccAtanAcos.v], the fast path
+    [DyAsin.v], the accurate stage of [atan], [asin], [acos] and [atan2]
+    before it by [AccAtan.v], [AccAtanAsin.v], [AccAtanAcos.v] and
+    [AccAtan2.v], the fast path
     by [FastAtan.v] and [FastAsin.v], and the rules before them by the
     cells of [NearCells.v], the bounds of [DyAtanTiny.v] and of π, and,
     for the quotients of [atan2_near_with] midway between two [f64]s
@@ -19,7 +20,7 @@ From Fushimi Require Import Model Mpfr Limbs Elementary LogReal AtanReal DyRound
   DyDriver DyGrow DyConst DyExpCore DyExpRules DyExp ExpReal DyHyp DyHypRules DyLogRules
   DyLogCore DyLog DyLogHyp AtanSeries AtanIdent DyConstPi DyAtanTiny DyAtanCore DyAtan DyAsin
   MpfrRound NearF64 NearCells DyDriverNear DyAtanMidQ FastAtan FastAsin AtanPiConst.
-From Fushimi Require PiBounds PiTight AccAtan AccAtanAsin AccAtanAcos.
+From Fushimi Require PiBounds PiTight AccAtan AccAtanAsin AccAtanAcos AccAtan2.
 
 Open Scope Z_scope.
 
@@ -324,19 +325,31 @@ intros n a Hn Ha. exact (ev_acos_correct x n a Hn Fx Dx Ha).
 Qed.
 
 (** [atan2_fast_near_with ziv_near_strict], at nonzero finite [y] and
-    [x]: the fast path ([fast_atan2_near_correct]), and otherwise the
-    loop. *)
+    [x]: the fast path ([FastAtan.fast_atan2_near_correct]), the accurate
+    stage ([AccAtan2.acc_atan2_near_correct]), and otherwise the loop. *)
 Local Lemma tn_atan2_fast :
   forall y x v,
   is_finite y = true -> is_finite x = true -> (B2R y <> 0)%R -> (B2R x <> 0)%R ->
   DyadicAtan.atan2_fast_near_with ziv_near_strict y x = Some v ->
   near_round (Ratan2 (B2R y) (B2R x)) v.
 Proof.
-intros y x v Fy Fx Y0 X0 H. unfold DyadicAtan.atan2_fast_near_with in H.
-destruct (DyadicAtan.fast_atan2_near false y x) eqn:F; cbv iota in H.
-{ injection H as <-. exact (fast_atan2_near_correct false y x _ Fy Fx Y0 X0 F). }
-apply (ziv_near_strict_correct (DyadicAtan.ev_atan2 y x) 1%nat); [|exact H].
-intros n a Hn Ha. exact (ev_atan2_correct y x n a Hn Fy Fx Y0 X0 Ha).
+intros y x v Fy Fx Y0 X0 H.
+assert (Z : ziv_near_strict (DyadicAtan.ev_atan2 y x) 1 = Some v ->
+  near_round (Ratan2 (B2R y) (B2R x)) v).
+{ intros Hz. apply (ziv_near_strict_correct (DyadicAtan.ev_atan2 y x) 1%nat); [|exact Hz].
+  intros n a Hn Ha. exact (ev_atan2_correct y x n a Hn Fy Fx Y0 X0 Ha). }
+unfold DyadicAtan.atan2_fast_near_with in H.
+destruct (DyadicAtan.fast_atan2_near1 false y x) as [[w|]|] eqn:E1; cbv beta iota in H.
+- injection H as <-. apply (fast_atan2_near_correct false y x w Fy Fx Y0 X0).
+  unfold DyadicAtan.fast_atan2_near. rewrite E1. reflexivity.
+- exact (Z H).
+- destruct (DyadicAtan.fast_atan2_near2 false y x) as [w|] eqn:E2; cbv beta iota in H.
+  + injection H as <-. apply (fast_atan2_near_correct false y x w Fy Fx Y0 X0).
+    unfold DyadicAtan.fast_atan2_near. rewrite E1. exact E2.
+  + unfold DyadicAtan.acc_ziv_atan2_near_with in H.
+    destruct (DyadicAtan.acc_atan2_near y x) as [[w|]|] eqn:A; cbv beta iota in H;
+      [| exact (Z H) | discriminate H].
+    injection H as <-. exact (AccAtan2.acc_atan2_near_correct y x w A).
 Qed.
 
 (** Where [atan2_fast_near_with ziv_near_strict] returns,
@@ -346,8 +359,12 @@ Local Lemma tn_atan2_fast_strict :
   DyadicAtan.atan2_fast_near_with ziv_near_strict y x = Some v ->
   DyadicAtan.atan2_fast_near_with Dyadic.ziv_near y x = Some v.
 Proof.
-intros y x v. unfold DyadicAtan.atan2_fast_near_with.
-destruct (DyadicAtan.fast_atan2_near false y x); [exact (fun h => h) | apply ziv_near_strict_ziv].
+intros y x v. unfold DyadicAtan.atan2_fast_near_with, DyadicAtan.acc_ziv_atan2_near_with.
+destruct (DyadicAtan.fast_atan2_near1 false y x) as [[w|]|]; cbv beta iota;
+  [exact (fun h => h) | apply ziv_near_strict_ziv |].
+destruct (DyadicAtan.fast_atan2_near2 false y x) as [w|]; cbv beta iota; [exact (fun h => h) |].
+destruct (DyadicAtan.acc_atan2_near y x) as [[w|]|]; cbv beta iota;
+  [exact (fun h => h) | apply ziv_near_strict_ziv | exact (fun h => h)].
 Qed.
 
 (** As [atan2_dir_post] of [DyAtan.v]: at [y = ±0] (so [x > 0]), [y],

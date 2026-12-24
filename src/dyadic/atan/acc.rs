@@ -71,6 +71,15 @@
 // `rocq/theories/AccAtanAsin.v` and `rocq/theories/AccAtanAcos.v` prove the same five of asin
 // and acos. These files build on `rocq/theories/AccPowArith.v` for the operations of
 // `src/dyadic/wide.rs`.
+// The accurate stage of atan2 (`src/dyadic/atan/acc_atan2.rs`) takes from this file `split`,
+// `acc_turn`, `quot_dn`, `quot_up`, `bit_len`, `scaled`, `to_bounds`, the operations on pairs
+// `add_pair`, `sub_pair`, `shl_pair` and `shr_pair`, and the table `ACC_ATAN`.
+// `rocq/theories/AccAtan2Arith.v`, `rocq/theories/AccAtan2Poly.v` and
+// `rocq/theories/AccAtan2.v` prove that stage (the header of `acc_atan2.rs` says which file
+// proves what) from the proofs above of what it takes, and the comment on each of those
+// functions names the proofs of these files that use it too. `wide_angle_correct` in
+// `AccAtan2.v` takes the bounds of the entries of `ACC_ATAN` from `acc_row_bounds` of
+// `rocq/theories/AccAtanAngle.v`, as `acc_angle_correct` does.
 
 use super::super::wide::{mul_dn, mul_up, mul_wide, shr_dn, shr_up};
 use super::super::Dyadic;
@@ -79,13 +88,13 @@ use super::{ASIN_S, HUGE_ATAN, TINY_ASIN, TWO_128};
 
 // A 256-bit integer hi 2^128 + lo, as (hi, lo): a pair. `rocq/theories/Model.v` transcribes it
 // (`DyadicAtan.Pair`) for the proofs of `rocq/theories/AccAtanArith.v` (`pv` and `pair_ok`).
-type Pair = (u128, u128);
+pub(super) type Pair = (u128, u128);
 
 // Bounds [lo, hi] 2^e on a positive number, as `u128`s. `rocq/theories/Model.v` transcribes it
 // (`DyadicAtan.Bounds`) for the proofs of `to_bounds_correct` in `rocq/theories/AccAtanArith.v`,
 // `acc_angle_correct` in `rocq/theories/AccAtanAngle.v` and `sqrt1m_correct` in
 // `rocq/theories/AccAtanFront.v`.
-type Bounds = (u128, u128, i64);
+pub(super) type Bounds = (u128, u128, i64);
 
 // floor(2^127 / (2k + 1)) for k from 0 to 8, the coefficients of the Taylor polynomial of
 // atan u / u in -u^2 at 2^-127, each within 1 below 1 / (2k + 1), and `ACC_C[0]` = 2^127
@@ -114,25 +123,31 @@ const V_MAX: u128 = (1 << 113) + (1 << 94);
 const TINY_ACOS: f64 = 1.0 / 18_889_465_931_478_580_854_784.0;
 
 // a + b, for pairs whose sum is below 2^256. `rocq/theories/Model.v` transcribes it
-// (`DyadicAtan.add_pair`) for the proofs of `rocq/theories/AccAtanArith.v`.
+// (`DyadicAtan.add_pair`) for the proofs of `rocq/theories/AccAtanArith.v`, and of
+// `mul_hi_correct` and `wide_quot_correct` in `rocq/theories/AccAtan2Arith.v` (through its
+// `Local` lemma `add_low`), `wide_q_step`, `wide_q_correct` and `wide_q_atan` in
+// `rocq/theories/AccAtan2Poly.v` and `wide_angle_correct` in `rocq/theories/AccAtan2.v`.
 #[inline(always)]
-fn add_pair(a: Pair, b: Pair) -> Pair {
+pub(super) fn add_pair(a: Pair, b: Pair) -> Pair {
     let (lo, carry) = a.1.overflowing_add(b.1);
     (a.0 + b.0 + u128::from(carry), lo)
 }
 
 // a - b, for pairs with a >= b. `rocq/theories/Model.v` transcribes it (`DyadicAtan.sub_pair`)
-// for the proofs of `rocq/theories/AccAtanArith.v`.
+// for the proofs of `rocq/theories/AccAtanArith.v`, and of `wide_quot_correct` in
+// `rocq/theories/AccAtan2Arith.v`, `wide_q_step` and `wide_q_atan` in
+// `rocq/theories/AccAtan2Poly.v` and `wide_angle_correct` in `rocq/theories/AccAtan2.v`.
 #[inline(always)]
-fn sub_pair(a: Pair, b: Pair) -> Pair {
+pub(super) fn sub_pair(a: Pair, b: Pair) -> Pair {
     let (lo, borrow) = a.1.overflowing_sub(b.1);
     (a.0 - b.0 - u128::from(borrow), lo)
 }
 
 // a 2^s, for s < 256 and a < 2^(256 - s), so that no bit is lost. `rocq/theories/Model.v`
-// transcribes it (`DyadicAtan.shl_pair`) for the proofs of `rocq/theories/AccAtanArith.v`.
+// transcribes it (`DyadicAtan.shl_pair`) for the proofs of `rocq/theories/AccAtanArith.v`, and
+// of `wide_dyadic_correct` in `rocq/theories/AccAtan2Arith.v`.
 #[inline(always)]
-fn shl_pair((hi, lo): Pair, s: u32) -> Pair {
+pub(super) fn shl_pair((hi, lo): Pair, s: u32) -> Pair {
     if s >= 128 {
         (lo << (s - 128), 0)
     } else if s > 0 {
@@ -145,9 +160,10 @@ fn shl_pair((hi, lo): Pair, s: u32) -> Pair {
 // floor(a / 2^s) if not `up`, and ceil(a / 2^s) if `up`, for a pair a and s >= 0: as
 // `shr_dn` and `shr_up`, but to a pair. The ceiling is at most a, and so below 2^256.
 // `rocq/theories/Model.v` transcribes it (`DyadicAtan.shr_pair`) for the proofs of
-// `rocq/theories/AccAtanPoly.v` (`shr_pair_dn` and `shr_pair_up`).
+// `rocq/theories/AccAtanPoly.v` (`shr_pair_dn` and `shr_pair_up`), and of `wide_small_correct`
+// in `rocq/theories/AccAtan2Poly.v`.
 #[inline(always)]
-fn shr_pair((hi, lo): Pair, s: u32, up: bool) -> Pair {
+pub(super) fn shr_pair((hi, lo): Pair, s: u32, up: bool) -> Pair {
     let (q, dropped) = if s >= 256 {
         ((0, 0), hi | lo != 0)
     } else if s >= 128 {
@@ -168,9 +184,10 @@ fn shr_pair((hi, lo): Pair, s: u32, up: bool) -> Pair {
 
 // The number of bits of a pair: 0 for 0, and l for a in [2^(l - 1), 2^l).
 // `rocq/theories/Model.v` transcribes it (`DyadicAtan.bit_len`) for the proofs of
-// `rocq/theories/AccAtanArith.v` and of `pair_dyadic_correct` in `rocq/theories/AccAtan.v`.
+// `rocq/theories/AccAtanArith.v`, of `pair_dyadic_correct` in `rocq/theories/AccAtan.v` and of
+// `wide_dyadic_correct` in `rocq/theories/AccAtan2Arith.v`.
 #[inline(always)]
-fn bit_len((hi, lo): Pair) -> u32 {
+pub(super) fn bit_len((hi, lo): Pair) -> u32 {
     if hi != 0 {
         256 - hi.leading_zeros()
     } else {
@@ -190,9 +207,9 @@ fn pair_f64((hi, lo): Pair) -> f64 {
 // The bounds [lo, hi] at 2^e, two pairs, to bounds [lo', hi'] at 2^e' of `u128`s with
 // 2^127 <= hi' < 2^128, lo' rounded down and hi' up, for hi != 0. `None` where hi' rounds up
 // to 2^128. `rocq/theories/Model.v` transcribes it (`DyadicAtan.to_bounds`) for the proofs of
-// `rocq/theories/AccAtanArith.v`.
+// `rocq/theories/AccAtanArith.v`, and of `wide_angle_correct` in `rocq/theories/AccAtan2.v`.
 #[inline(always)]
-fn to_bounds(lo: Pair, hi: Pair, e: i64) -> Option<Bounds> {
+pub(super) fn to_bounds(lo: Pair, hi: Pair, e: i64) -> Option<Bounds> {
     // At most an exact shift to the left, by up to 127 bits, where hi < 2^128.
     let s = i64::from(bit_len(hi)) - 128;
     Some((shr_dn(lo, s)?, shr_up(hi, s)?, e + s))
@@ -203,7 +220,7 @@ fn to_bounds(lo: Pair, hi: Pair, e: i64) -> Option<Bounds> {
 // one. Outside the tests it is `None`, which `rocq/theories/Model.v` writes in place of each
 // call.
 #[inline(always)]
-fn failed<T>() -> Option<T> {
+pub(super) fn failed<T>() -> Option<T> {
     #[cfg(test)]
     FAILED.with(|f| f.set(f.get() + 1));
     None
@@ -266,10 +283,11 @@ fn quot(a: u128, b: u128) -> Option<u128> {
 }
 
 // A q with q b <= a 2^127, that of `quot` or one less, checked exactly, and `None` where neither
-// passes the check. `rocq/theories/Model.v` transcribes it (`DyadicAtan.quot_dn`) for the proof
-// of `quot_dn_correct` in `rocq/theories/AccAtanArith.v`.
+// passes the check. `rocq/theories/Model.v` transcribes it (`DyadicAtan.quot_dn`) for the proofs
+// of `quot_dn_correct` in `rocq/theories/AccAtanArith.v` and `wide_quot_correct` in
+// `rocq/theories/AccAtan2Arith.v`.
 #[inline(always)]
-fn quot_dn(a: u128, b: u128) -> Option<u128> {
+pub(super) fn quot_dn(a: u128, b: u128) -> Option<u128> {
     let x = (a >> 1, a << 127);
     let q = quot(a, b)?;
     if mul_wide(q, b) <= x {
@@ -283,9 +301,10 @@ fn quot_dn(a: u128, b: u128) -> Option<u128> {
 
 // A q with q b >= a 2^127, that of `quot` or one more, checked exactly, and `None` where neither
 // passes the check or q + 1 overflows. `rocq/theories/Model.v` transcribes it
-// (`DyadicAtan.quot_up`) for the proof of `quot_up_correct` in `rocq/theories/AccAtanArith.v`.
+// (`DyadicAtan.quot_up`) for the proofs of `quot_up_correct` in `rocq/theories/AccAtanArith.v`
+// and `wide_quot_correct` in `rocq/theories/AccAtan2Arith.v`.
 #[inline(always)]
-fn quot_up(a: u128, b: u128) -> Option<u128> {
+pub(super) fn quot_up(a: u128, b: u128) -> Option<u128> {
     let x = (a >> 1, a << 127);
     let q = quot(a, b)?;
     if mul_wide(q, b) >= x {
@@ -347,9 +366,11 @@ fn atan_small(ql: u128, qh: u128, e: i64) -> Option<(Pair, Pair)> {
 }
 
 // The pair (x c) 2^s, for c <= 64 and s <= 64. `rocq/theories/Model.v` transcribes it
-// (`DyadicAtan.scaled`) for the proofs of `rocq/theories/AccAtanArith.v`.
+// (`DyadicAtan.scaled`) for the proofs of `rocq/theories/AccAtanArith.v`, and of
+// `wide_angle_correct` in `rocq/theories/AccAtan2.v` (through the `Local` lemma `scaled_full`
+// of `rocq/theories/AccAtanAngle.v`).
 #[inline(always)]
-fn scaled(x: u128, c: u128, s: u32) -> Pair {
+pub(super) fn scaled(x: u128, c: u128, s: u32) -> Pair {
     shl_pair(mul_wide(x, c), s)
 }
 
@@ -423,9 +444,10 @@ fn acc_angle(n: Bounds, d: Bounds, q: f64) -> Option<(Pair, Pair)> {
 // at least π/2 - atan(1.0004) > 0.78, and the bounds stay positive: ah <= atan(1.0004) 2^190
 // + 2 < k p. `rocq/theories/Model.v` transcribes it (`DyadicAtan.acc_turn`, with the pair of
 // `ACC_PIO2` as `DyadicAtan.limbs_pair`) for the proof of `acc_turn_correct` in
-// `rocq/theories/AccAtanAngle.v`.
+// `rocq/theories/AccAtanAngle.v`, and from it of `acc_atan2_bounds_correct` in
+// `rocq/theories/AccAtan2.v` (through its `Local` lemma `acc_atan2_pairs`).
 #[inline(always)]
-fn acc_turn(k: u32, minus: bool, (al, ah): (Pair, Pair)) -> (Pair, Pair) {
+pub(super) fn acc_turn(k: u32, minus: bool, (al, ah): (Pair, Pair)) -> (Pair, Pair) {
     let [p0, p1, p2] = ACC_PIO2;
     let p = (u128::from(p2), u128::from(p1) << 64 | u128::from(p0));
     // k p and k (p + 1), below 2^193.
@@ -532,7 +554,7 @@ fn round_near(bounds: Option<(Dyadic<2>, Dyadic<2>)>) -> Option<f64> {
 // turned it off, so that those tests still reach `ziv` and `ziv_near`. Outside the tests it is
 // false, and `rocq/theories/Model.v` leaves it out of the transcriptions of its callers.
 #[inline(always)]
-fn off() -> bool {
+pub(super) fn off() -> bool {
     #[cfg(test)]
     {
         !super::acc_enabled() || !super::super::fast::fast_enabled()
@@ -546,9 +568,10 @@ fn off() -> bool {
 // The bits of t = |x| as t = m 2^-k, for a normal x: 2^52 <= m < 2^53. `rocq/theories/Model.v`
 // transcribes it (`DyadicAtan.acc_split`, as `DyadicAtan.split` is `split` of
 // `src/dyadic/atan.rs`) for the proofs of `acc_split_correct` and `acc_split_unit` in
-// `rocq/theories/AccAtanFront.v`.
+// `rocq/theories/AccAtanFront.v`, and of `acc_atan2_bounds_correct` in
+// `rocq/theories/AccAtan2.v` (through its `Local` lemma `acc_atan2_pairs`).
 #[inline(always)]
-fn split(t: f64) -> (u128, i64) {
+pub(super) fn split(t: f64) -> (u128, i64) {
     let b = t.to_bits();
     (
         u128::from(b & ((1 << 52) - 1) | 1 << 52),

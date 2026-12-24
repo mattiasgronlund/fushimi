@@ -1,0 +1,378 @@
+// The accurate stage of atan2, which its drivers in `src/dyadic/atan.rs` try where the test of
+// the second stage of the fast path fails (`fast_acc_atan2_dir` and `acc_ziv_atan2_near`), and
+// before `ziv` and `ziv_near`: bounds on atan2(y, x) at 2^-190, about 2^-187 apart, computed in
+// integers, and the rounding of atan2(y, x) where both bounds round to the same `f64`. It is the
+// stage of atan, asin and acos in `src/dyadic/atan/acc.rs`, whose header says how that computes,
+// with the same table `ACC_ATAN` of atan(i / 64) at 2^-190 and the same reduction
+// (`wide_angle` is `acc_angle` but for atan u), but with atan u at 2^-255 rather than 2^-127:
+// the quotient u = |A| / B of the reduction, exact for the `f64`s y and x, from one long
+// division (`wide_quot`), and u times the Taylor polynomial of degree 12 in u^2 of atan u / u
+// (`wide_q`), in pairs, with the high pair of their products (`mul_hi`). The bounds at 2^-190
+// are then exact `Dyadic<3>`s (`wide_dyadic`), so that only their roundings to `f64` round.
+// The hard cases of atan2 in `src/cr/tests/mpfr/hard_cases.wc` at which the second stage's test
+// fails need up to 154.35 bits, more than the bounds of the stage of `acc.rs`, about 2^-124 of
+// the result apart, decide.
+//
+// As in `acc.rs`, every step computes a lower and an upper bound, rounding each down and each
+// up, so that the bounds hold by monotonicity and the bound on the remainder of the polynomial,
+// and only their width, which decides how often the test passes, depends on the rest of the
+// error analysis, which nothing needs to prove. The test `acc_atan2_bounds_hold` of
+// `src/dyadic/atan/tests.rs` checks that the bounds are at most 2^-180 of atan2(y, x) apart
+// where |atan2(y, x)| is at least 2^-7, at its random arguments and at the hard cases of atan2 in
+// `hard_cases.wc`, but no proof bounds the width. The test `acc_atan2_settle_pins` checks, with
+// and without an FMA, which of those hard cases reach the stage and which it leaves to `ziv`
+// and `ziv_near` (`ACC2_PINS`).
+//
+// The numbers are integers scaled by a power of 2 and pairs, as in `acc.rs`. At each argument
+// the drivers pass, the stage returns bounds or `None` (a decline, after which `ziv` or
+// `ziv_near` computes atan2(y, x)): the steps that could go out of the range of their integers,
+// or whose exact checks fail, return `None`, and the others stay in range (the comments at the
+// less obvious ones say why), so that the stage does not panic. That is checked by reading.
+//
+// `rocq/theories/Model.v` transcribes each constant and function of this file, without the
+// statements under `#[cfg(test)]`, in its module `DyadicAtan`, so it has to be updated along
+// with them. The comment on each names its transcription and the proofs that use it.
+// `rocq/theories/AccAtan2Arith.v` proves `mul_hi`, `wide_quot` and `wide_dyadic`;
+// `rocq/theories/AccAtan2Poly.v` the bounds of `WIDE_C`, the polynomial `wide_q`
+// (`wide_q_correct` and `wide_q_atan`) and `wide_small`; and `rocq/theories/AccAtan2.v`
+// `wide_angle`, `wide_round_dir` and `wide_round_near`, and the stage:
+// `acc_atan2_bounds_correct`, that the bounds of `acc_atan2_bounds` bound atan2(y, x),
+// `acc_atan2_dir_correct` and `acc_atan2_near_correct`, that a result of `acc_atan2_dir` or
+// `acc_atan2_near` is atan2(y, x) rounded, and `acc_atan2_dir_some` and `acc_atan2_near_some`,
+// that the models of both return at every y and x. These files build on those that the
+// header of `acc.rs` names for the functions that this file takes from it.
+
+use super::super::wide::mul_wide;
+use super::super::Dyadic;
+use super::acc::{
+    acc_turn, add_pair, bit_len, failed, off, quot_dn, quot_up, scaled, shl_pair, shr_pair, split,
+    sub_pair, to_bounds, Bounds, Pair,
+};
+use super::acc_table::ACC_ATAN;
+
+// floor(2^255 / (2k + 1)) for k from 0 to 12, the coefficients of the Taylor polynomial of
+// atan u / u in -u^2 at 2^-255, as pairs, each within 1 below 1 / (2k + 1), and `WIDE_C[0]` =
+// 2^255 exactly. 2^255 / d by 64-bit digits: hi = floor(2^127 / d) with the remainder r < d,
+// and then floor(r 2^128 / d) as two digits m and l, each below 2^64 as r < d. The test
+// `wide_c_exact` of `src/dyadic/atan/tests.rs` checks each entry, and is why it is
+// `pub(super)`. `rocq/theories/Model.v` transcribes the entries as floor(2^255 / (2k + 1))
+// (`DyadicAtan.WIDE_C`), which this block computes by reading, for the proofs of
+// `wide_q_correct` and `wide_q_atan` in `rocq/theories/AccAtan2Poly.v`.
+pub(super) const WIDE_C: [Pair; 13] = {
+    let mut c = [(0, 0); 13];
+    let mut k = 0;
+    while k < 13 {
+        let d = 2 * k as u128 + 1;
+        let r = (1 << 127) % d;
+        let m = (r << 64) / d;
+        let l = (((r << 64) % d) << 64) / d;
+        c[k] = ((1 << 127) / d, m << 64 | l);
+        k += 1;
+    }
+    c
+};
+
+// 2^242 + 2^223 as a pair: the largest bound on v = u^2 at 2^-256 that the stage takes, so that
+// |u| <= 2^-7 (1 + 2^-20) and v <= 2^-14 (1 + 2^-19), as `V_MAX` of `acc.rs` at 2^-127.
+// `rocq/theories/Model.v` transcribes it (`DyadicAtan.WIDE_VMAX`) for the proofs of
+// `wide_small_correct` in `rocq/theories/AccAtan2Poly.v` and `wide_angle_correct` in
+// `rocq/theories/AccAtan2.v` (the comment in `wide_angle`).
+const WIDE_VMAX: Pair = ((1 << 114) + (1 << 95), 0);
+
+// floor(a b / 2^256) if not `up`, and ceil(a b / 2^256) if `up`, for pairs a and b: the high
+// pair of the 512-bit product, from the four products of their halves by `mul_wide`. With
+// a b = hh 2^256 + (hl + lh) 2^128 + ll, the digit w1 at 2^128 sums the high half of ll and the
+// low halves of hl and lh, with the carries c1 and c2 to 2^256, where hh, the high halves of hl
+// and lh and the carries add up. w1 and the low half of ll are the bits that it drops. a b is
+// at most (2^256 - 1)^2, so that the ceiling, and each sum before it, is below 2^256.
+// `rocq/theories/Model.v` transcribes it (`DyadicAtan.mul_hi`) for the proof of
+// `mul_hi_correct` in `rocq/theories/AccAtan2Arith.v`. `pub(super)` for the test
+// `mul_hi_exact` of `src/dyadic/atan/tests.rs`, which checks it with `rug`'s integers.
+#[inline(always)]
+pub(super) fn mul_hi(a: Pair, b: Pair, up: bool) -> Pair {
+    let (hh, hl, lh, ll) = (
+        mul_wide(a.0, b.0),
+        mul_wide(a.0, b.1),
+        mul_wide(a.1, b.0),
+        mul_wide(a.1, b.1),
+    );
+    let (w1, c1) = ll.0.overflowing_add(hl.1);
+    let (w1, c2) = w1.overflowing_add(lh.1);
+    let hi = add_pair(add_pair(hh, (0, hl.0)), (0, lh.0));
+    let hi = add_pair(hi, (0, u128::from(c1) + u128::from(c2)));
+    add_pair(hi, (0, u128::from(up && (w1 != 0 || ll.1 != 0))))
+}
+
+// Bounds [ql, qh] on Q = a 2^254 / b, for 2^127 <= b < 2^128 and a < 2^128, or `None` where a
+// check fails: q1 with q1 b <= a 2^127 from `quot_dn`, floor(a 2^127 / b) or one less, the
+// exact remainder r = a 2^127 - q1 b, below 2 b, of which the stage declines where it is not
+// below 2^128, and then r 2^127 / b, below 2^128 as r < 2^128 <= 2 b, bounded below by
+// `quot_dn` and above by `quot_up`, so that Q = q1 2^127 + r 2^127 / b is in
+// [q1 2^127 + q2l, q1 2^127 + q2h], below 2^255. `rocq/theories/Model.v` transcribes it
+// (`DyadicAtan.wide_quot`) for the proof of `wide_quot_correct` in
+// `rocq/theories/AccAtan2Arith.v`, from `quot_dn_correct` and `quot_up_correct` of
+// `rocq/theories/AccAtanArith.v`.
+#[inline(always)]
+fn wide_quot(a: u128, b: u128) -> Option<(Pair, Pair)> {
+    let q1 = quot_dn(a, b)?;
+    let r = sub_pair((a >> 1, a << 127), mul_wide(q1, b));
+    if r.0 != 0 {
+        return failed();
+    }
+    let (q2l, q2h) = (quot_dn(r.1, b)?, quot_up(r.1, b)?);
+    let q = (q1 >> 1, q1 << 127);
+    Some((add_pair(q, (0, q2l)), add_pair(q, (0, q2h))))
+}
+
+// Bounds [sl, sh] at 2^-255 on atan u / u for each u >= 0 with v = u^2 in [vl, vh] at 2^-256,
+// for vh <= `WIDE_VMAX`: S(v) = sum_{k=0}^{12} (-v)^k / (2k + 1) by Horner's scheme, as
+// `acc_q` of `acc.rs`, which takes the bound on each side from the bound of the previous step
+// that minimizes or maximizes it, with each coefficient in [c, c + 1]: s' = c - v s decreases
+// with s and with v, and v s / 2^256 is rounded up by `mul_hi` for the lower bound and down for
+// the upper. Then atan u = u S(u^2) - T u^27 with T in [0, 1/27] (`atan_tail_bounds` with
+// n = 13 in `rocq/theories/AtanSeries.v`), and v^13 / 27 < 2^-186, which is 2^69 at 2^-255, so
+// that atan u / u is in [sl - 2^69, sh]. These cannot overflow: s stays in (2^250, 2^255 + 1],
+// as c >= 2^255 / 25 > 2^250.3 and v s / 2^256 <= 2^241.01. `rocq/theories/Model.v`
+// transcribes it (`DyadicAtan.wide_q`, and its loop as `DyadicAtan.wide_q_loop`) for the proofs
+// of `wide_q_correct`, of the loop, and `wide_q_atan` in `rocq/theories/AccAtan2Poly.v`.
+#[inline(always)]
+fn wide_q(vl: Pair, vh: Pair) -> (Pair, Pair) {
+    let (mut sl, mut sh) = (WIDE_C[12], add_pair(WIDE_C[12], (0, 1)));
+    for &c in WIDE_C[..12].iter().rev() {
+        (sl, sh) = (
+            sub_pair(c, mul_hi(vh, sh, true)),
+            sub_pair(add_pair(c, (0, 1)), mul_hi(vl, sl, false)),
+        );
+    }
+    // The remainder: atan u / u in [sl, sh] at 2^-255 for u >= 0.
+    (sub_pair(sl, (0, 1 << 69)), sh)
+}
+
+// Bounds [xl, xh] at 2^-190 on atan |u| for each |u| in [ql, qh] 2^e, from pairs with
+// 2^253 <= qh < 2^256, or `None` where v = u^2 may be above `WIDE_VMAX` at 2^-256.
+// `rocq/theories/Model.v` transcribes it (`DyadicAtan.wide_small`) for the proofs of
+// `wide_small_correct` in `rocq/theories/AccAtan2Poly.v`, with `shr_pair_dn` and `shr_pair_up`
+// of `rocq/theories/AccAtanPoly.v`, and of the bound on xh of `rocq/theories/AccAtan2.v` (the
+// comment in `wide_angle`).
+#[inline(always)]
+fn wide_small(ql: Pair, qh: Pair, e: i64) -> Option<(Pair, Pair)> {
+    // v = q^2 2^(2e), and `mul_hi` gives q^2 / 2^256, at 2^(2e + 256), which a shift right by
+    // -2e - 512 takes to 2^-256. That is at least 8 where |u| <= 2^-7 (1 + 2^-20), as qh >= 2^253
+    // then gives e <= -260, and the stage declines where it is negative, where qh 2^e >= 2^-2.
+    let s = u32::try_from(-2 * e - 512).ok()?;
+    let vl = shr_pair(mul_hi(ql, ql, false), s, false);
+    let vh = shr_pair(mul_hi(qh, qh, true), s, true);
+    if vh > WIDE_VMAX {
+        return None;
+    }
+    let (sl, sh) = wide_q(vl, vh);
+    // atan |u| in [ql sl, qh sh] at 2^(e - 255), and `mul_hi` gives q s / 2^256, at 2^(e + 1),
+    // which a shift right by -191 - e, at least 69 as e <= -260, takes to 2^-190.
+    let s = u32::try_from(-191 - e).ok()?;
+    Some((
+        shr_pair(mul_hi(ql, sl, false), s, false),
+        shr_pair(mul_hi(qh, sh, true), s, true),
+    ))
+}
+
+// Bounds [rl, rh] at 2^-190 on atan(n / d) for each n in [nl, nh] 2^en and d in [dl, dh] 2^ed,
+// for 0 < nl <= nh < 2^128 and 0 < dl <= dh < 2^128, and an estimate q of n / d in [0, 1.0004],
+// which picks i, or `None` where the stage declines: `acc_angle` of `acc.rs`, but for atan |u|,
+// which it takes from `wide_quot` and `wide_small` at 2^-255 where `acc_angle` takes it from
+// `quot_dn`, `quot_up` and `atan_small` at 2^-127. That needs |A| and B exact, as they are for
+// the `f64`s that `acc_atan2` passes, and the stage declines where they are not.
+// `rocq/theories/Model.v` transcribes it (`DyadicAtan.wide_angle`, with the pairs of `ACC_ATAN`
+// as `DyadicAtan.limbs_pair`) for the proof of `wide_angle_correct` in
+// `rocq/theories/AccAtan2.v`, which copies the reduction of `acc_angle_correct` in
+// `rocq/theories/AccAtanAngle.v`.
+#[inline(always)]
+fn wide_angle(n: Bounds, d: Bounds, q: f64) -> Option<(Pair, Pair)> {
+    // 64 q rounded to an integer, at most 64. `as` takes a NaN to 0.
+    let i = ((q * 64.0 + 0.5) as usize).min(64);
+    let (nl, nh, en) = n;
+    let (dl, dh, ed) = d;
+    // Bounds on |A| and B, A = 64 n - i d and B = 64 d + i n, as pairs at 2^ea and 2^eb, and
+    // whether A < 0.
+    let (al, ah, ea, bl, bh, eb, neg) = if i == 0 {
+        // u = n / d, with A = 64 n and B = 64 d, of which the factor 64 cancels.
+        ((0, nl), (0, nh), en, (0, dl), (0, dh), ed, false)
+    } else {
+        // n and d at 2^e, e = min(en, ed), exactly, as pairs: n 2^(en - e) and d 2^(ed - e),
+        // where these shifts are at most 64. A and B are then exact, with nothing dropped before
+        // the subtraction, and below 2^(128 + 64 + 7).
+        let e = en.min(ed);
+        let sn = u32::try_from(en - e).ok().filter(|&s| s <= 64)?;
+        let sd = u32::try_from(ed - e).ok().filter(|&s| s <= 64)?;
+        let c = i as u128;
+        let (pl, ph) = (scaled(nl, 64, sn), scaled(nh, 64, sn));
+        let (ml, mh) = (scaled(dl, c, sd), scaled(dh, c, sd));
+        let bl = add_pair(scaled(dl, 64, sd), scaled(nl, c, sn));
+        let bh = add_pair(scaled(dh, 64, sd), scaled(nh, c, sn));
+        // A in [pl - mh, ph - ml]. Where it may be of either sign, the stage declines.
+        if pl >= mh {
+            (sub_pair(pl, mh), sub_pair(ph, ml), e, bl, bh, e, false)
+        } else if ph <= ml {
+            (sub_pair(ml, ph), sub_pair(mh, pl), e, bl, bh, e, true)
+        } else {
+            return None;
+        }
+    };
+    // atan |u| in [xl, xh] at 2^-190, 0 where A = 0.
+    let (xl, xh) = if ah == (0, 0) {
+        ((0, 0), (0, 0))
+    } else {
+        // |u| = |A| / B, with |A| in [al, ah] 2^ea and B in [bl, bh] 2^eb, ah and bh from 2^127
+        // to 2^128. For the `f64`s of `acc_atan2`, n and d are m 2^75 with 75 zero bits at the
+        // bottom, and so are A and B, below 2^200, of which `to_bounds` drops at most 72 bits:
+        // it rounds nothing, al = ah and bl = bh, and |u| = Q 2^(ea - eb - 254) for the Q of
+        // one long division, between 2^253 and 2^255.
+        let (al, ah, ea) = to_bounds(al, ah, ea)?;
+        let (bl, bh, eb) = to_bounds(bl, bh, eb)?;
+        // An exact check: no `f64`s give bounds that differ here.
+        if al != ah || bl != bh {
+            return failed();
+        }
+        let (ql, qh) = wide_quot(al, bl)?;
+        wide_small(ql, qh, ea - eb - 254)?
+    };
+    // atan(i / 64) in [t, t + 1] at 2^-190, and atan(n / d) = atan(i / 64) ± atan |u|. Where
+    // A < 0, i >= 1 and t >= atan(1/64) 2^190 > 2^183.99, above xh <= 2^183 (1 + 2^-20) + 1:
+    // in `wide_small`, vh <= `WIDE_VMAX` gives qh 2^e <= 2^-7 (1 + 2^-20), and sh <= 2^255 + 1.
+    let [t0, t1, t2] = ACC_ATAN[i];
+    let t = (u128::from(t2), u128::from(t1) << 64 | u128::from(t0));
+    let t1 = add_pair(t, (0, 1));
+    Some(if neg {
+        (sub_pair(t, xh), sub_pair(t1, xl))
+    } else {
+        (add_pair(t, xl), add_pair(t1, xh))
+    })
+}
+
+// Bounds at 2^-190 on |atan2(y, x)| and whether y < 0, for |y| and |x| normal and finite, and
+// `None` elsewhere or where the stage declines. With n the smaller of |y| and |x| and d the
+// larger, each split as in `acc_atan`, exactly, to m 2^75 at 2^(-k - 75), from 2^127 to 2^128:
+// |atan2(y, x)| is atan(n / d) for x > 0 and |y| <= |x|, π - atan(n / d) for x < 0 and
+// |y| <= |x|, π/2 - atan(n / d) for x > 0 and |y| > |x|, and π/2 + atan(n / d) for x < 0 and
+// |y| > |x|, which `acc_turn` takes as the arms of `acc_acos` do. The `f64` quotient n / d, at
+// most 1, only picks i in `wide_angle`. `pub(super)` for the test `acc_atan2_bounds_hold` of
+// `src/dyadic/atan/tests.rs`. `rocq/theories/Model.v` transcribes it (`DyadicAtan.acc_atan2`)
+// for the proof of `acc_atan2_bounds_correct` in `rocq/theories/AccAtan2.v`, with
+// `acc_split_correct` of `rocq/theories/AccAtanFront.v` and `acc_turn_correct` of
+// `rocq/theories/AccAtanAngle.v`.
+#[inline(never)]
+pub(super) fn acc_atan2(y: f64, x: f64) -> Option<(Pair, Pair, bool)> {
+    let (ay, ax) = (y.abs(), x.abs());
+    let normal = f64::MIN_POSITIVE..=f64::MAX;
+    // Also false at a NaN.
+    if !(normal.contains(&ay) && normal.contains(&ax)) {
+        return None;
+    }
+    let (my, ky) = split(ay);
+    let (mx, kx) = split(ax);
+    let yb = (my << 75, my << 75, -ky - 75);
+    let xb = (mx << 75, mx << 75, -kx - 75);
+    let r = if ay <= ax {
+        let a = wide_angle(yb, xb, ay / ax)?;
+        if x > 0.0 {
+            acc_turn(0, false, a)
+        } else {
+            acc_turn(2, true, a)
+        }
+    } else {
+        let a = wide_angle(xb, yb, ax / ay)?;
+        if x > 0.0 {
+            acc_turn(1, true, a)
+        } else {
+            acc_turn(1, false, a)
+        }
+    };
+    Some((r.0, r.1, y < 0.0))
+}
+
+// (-1)^neg p 2^-190 exactly, as a `Dyadic<3>`, for 0 < p < 2^192: p shifted left to
+// [2^191, 2^192), with the exponent that undoes the shift, and `None` for p = 0 or p >= 2^192.
+// The bounds of `acc_atan2` are at most π 2^190 + 2 < 2^192, so that only p = 0, the lower
+// bound where |atan2(y, x)| is below about 2^-189, gives `None`. In place of `pair_dyadic` of
+// `acc.rs`, which rounds to 128 bits, as the bounds are about 2^-187 apart.
+// `rocq/theories/Model.v` transcribes it (`DyadicAtan.wide_dyadic`) for the proof of
+// `wide_dyadic_correct` in `rocq/theories/AccAtan2Arith.v`, from `bit_len_correct` of
+// `rocq/theories/AccAtanArith.v`.
+#[inline(always)]
+fn wide_dyadic(neg: bool, p: Pair) -> Option<Dyadic<3>> {
+    let l = bit_len(p);
+    if l == 0 || l > 192 {
+        return None;
+    }
+    let s = 192 - l;
+    let (hi, lo) = shl_pair(p, s);
+    Some(Dyadic {
+        neg,
+        exp: -190 - i64::from(s),
+        m: [lo as u64, (lo >> 64) as u64, hi as u64],
+    })
+}
+
+// The bounds of `acc_atan2` as `Dyadic<3>`s [lo, hi] on atan2(y, x), exactly: [-rh, -rl] at
+// 2^-190 where y < 0. `rocq/theories/Model.v` transcribes it (`DyadicAtan.acc_atan2_bounds`)
+// for the proof of `acc_atan2_bounds_correct` in `rocq/theories/AccAtan2.v`.
+#[inline(always)]
+fn acc_atan2_bounds(y: f64, x: f64) -> Option<(Dyadic<3>, Dyadic<3>)> {
+    if off() {
+        return None;
+    }
+    let (rl, rh, neg) = acc_atan2(y, x)?;
+    Some(if neg {
+        (wide_dyadic(true, rh)?, wide_dyadic(true, rl)?)
+    } else {
+        (wide_dyadic(false, rl)?, wide_dyadic(false, rh)?)
+    })
+}
+
+// atan2(y, x) rounded toward +∞ if `up` and toward -∞ otherwise, where both bounds of `bounds`
+// round to the same `f64`, and `None` otherwise: `round_dir` of `acc.rs` at 3 limbs. Neither
+// bound is zero (`wide_dyadic`), so that the bits compare no zeros of two signs.
+// `rocq/theories/Model.v` transcribes it (`DyadicAtan.wide_round_dir`) for the proof of
+// `wide_round_dir_correct` in `rocq/theories/AccAtan2.v`.
+#[inline(always)]
+fn wide_round_dir(bounds: Option<(Dyadic<3>, Dyadic<3>)>, up: bool) -> Option<f64> {
+    let (lo, hi) = bounds?;
+    let (lo, hi) = (lo.to_f64(up), hi.to_f64(up));
+    if lo.to_bits() == hi.to_bits() {
+        Some(lo)
+    } else {
+        None
+    }
+}
+
+// atan2(y, x) rounded to nearest, ties to even, where both bounds of `bounds` round to it, and
+// `None` otherwise: `round_near` of `acc.rs` at 3 limbs. `rocq/theories/Model.v` transcribes it
+// (`DyadicAtan.wide_round_near`) for the proof of `wide_round_near_correct` in
+// `rocq/theories/AccAtan2.v`.
+#[inline(always)]
+fn wide_round_near(bounds: Option<(Dyadic<3>, Dyadic<3>)>) -> Option<f64> {
+    let (lo, hi) = bounds?;
+    let (lo, hi) = (lo.to_f64_near(), hi.to_f64_near());
+    if lo.to_bits() == hi.to_bits() {
+        Some(lo)
+    } else {
+        None
+    }
+}
+
+// atan2(y, x) rounded toward +∞ if `up` and toward -∞ otherwise by the stage, or `None` where
+// it declines. Behind `#[inline(never)]`, as `acc_atan_dir` of `acc.rs`, so that its bounds live
+// in its own frame rather than in that of the driver. `rocq/theories/Model.v` transcribes it
+// (`DyadicAtan.acc_atan2_dir`) for the proofs of `acc_atan2_dir_correct` and
+// `acc_atan2_dir_some` in `rocq/theories/AccAtan2.v`.
+#[inline(never)]
+pub(super) fn acc_atan2_dir(y: f64, x: f64, up: bool) -> Option<f64> {
+    wide_round_dir(acc_atan2_bounds(y, x), up)
+}
+
+// atan2(y, x) rounded to nearest, ties to even, by the stage, or `None` where it declines.
+// `rocq/theories/Model.v` transcribes it (`DyadicAtan.acc_atan2_near`) for the proofs of
+// `acc_atan2_near_correct` and `acc_atan2_near_some` in `rocq/theories/AccAtan2.v`.
+#[inline(never)]
+pub(super) fn acc_atan2_near(y: f64, x: f64) -> Option<f64> {
+    wide_round_near(acc_atan2_bounds(y, x))
+}

@@ -1443,7 +1443,7 @@ fn tiny_quotient_args(rng: &mut Rng, n: u32) -> (f64, f64) {
 // and `regressions()`. It checks them all three times: with every stage of the fast paths,
 // without stage 0 of asin and acos (`set_asin_stage0`), where their second stages answer, and
 // without the first stages of atan and atan2 either (`set_atan_stage1`), where the second stages
-// answer for those too, the cold `fast_atan2_dir2` among them. `rocq/theories/FastAtan.v` and
+// answer for those too, that of `fast_acc_atan2_dir2` among them. `rocq/theories/FastAtan.v` and
 // `rocq/theories/FastAsin.v` prove it of the fast paths as `Model.v` transcribes them
 // (`fast_atan_dir_fma`, `fast_asin_dir_fma` and the others), on the arguments that their
 // hypotheses allow; this test checks the code as compiled, where the entries call the copy built
@@ -2456,7 +2456,7 @@ mod mpfr {
     use super::super::acc_table::{ACC_ATAN, ACC_PIO2};
     use super::*;
     use crate::{
-        dyadic::{consts::PI, reset_ziv_level, ziv_level},
+        dyadic::{consts::PI, reset_ziv_level, wide::mul_wide, ziv_level},
         mpfr_calls::mpfr::*,
     };
     use rug::{
@@ -2616,9 +2616,9 @@ mod mpfr {
     }
 
     // Arguments of atan2 in `src/cr/tests/mpfr/hard_cases.wc`, as (y, x, to nearest, the
-    // levels that `ziv_level` gives there, with and without an FMA), at which atan2 reaches
-    // `ziv` or `ziv_near`, which start at 1 limb (the comment above `acos_start` in
-    // `src/dyadic/atan.rs`): each returns at 2^k limbs after k failed tests.
+    // levels that `ziv_level` gives there, with and without an FMA), at which atan2, with its
+    // accurate stage off, reaches `ziv` or `ziv_near`, which start at 1 limb (the comment above
+    // `acos_start` in `src/dyadic/atan.rs`): each returns at 2^k limbs after k failed tests.
     const ATAN2_START_CASES: [(f64, f64, bool, (usize, usize)); 6] = [
         // The test at 1 limb fails, and that at 2 passes. Of the arguments there at which atan2
         // reaches `ziv_near` and |y| / x is at least 2^-1021, the one whose test at 2 limbs
@@ -2648,8 +2648,9 @@ mod mpfr {
     // tests, and gives MPFR's roundings there (`check2`).
     #[test]
     fn atan2_hard_cases_start() {
-        // With the accurate stage of atan, asin and acos off, as in `hard_cases_start_at_2`:
-        // atan2 has none.
+        // With the accurate stages off, as in `hard_cases_start_at_2`: that of atan2
+        // (`src/dyadic/atan/acc_atan2.rs`) settles the first two cases before `ziv` and
+        // `ziv_near` (`ACC2_PINS`), and the others go past it.
         set_inv_trig_acc(false);
         for (y, x, near, want) in ATAN2_START_CASES {
             assert_eq!(
@@ -3432,11 +3433,16 @@ mod mpfr {
         s += &format!(
             "/// floor(atan(i / 64) 2^190) for i from 0 to {}, the table of the accurate stage \
              of atan, asin\n\
-             /// and acos in `src/dyadic/atan/acc.rs`, each as its three 64-bit limbs from the \
+             /// and acos in `src/dyadic/atan/acc.rs`, and of that of atan2 (`wide_angle` in\n\
+             /// `src/dyadic/atan/acc_atan2.rs`), each as its three 64-bit limbs from the \
              lowest:\n\
              /// atan(i / 64) is in [T, T + 1] at 2^-190 for the entry T. \
              `ModelAccAtanTable.v` transcribes\n\
-             /// it, and the test `acc_atan_table` checks it against MPFR.\n\
+             /// it, for the proofs of `acc_angle_correct` in `rocq/theories/AccAtanAngle.v` \
+             and of\n\
+             /// `wide_angle_correct` in `rocq/theories/AccAtan2.v`, and the test \
+             `acc_atan_table` checks it\n\
+             /// against MPFR.\n\
              pub(super) const ACC_ATAN: [[u64; 3]; {}] = [\n",
             rows.len() - 1,
             rows.len()
@@ -3758,6 +3764,258 @@ mod mpfr {
             .map(|&(i, r, n, left)| (i, r, n, left.to_vec()))
             .collect();
         assert!(found == pins, "not as `ACC_PINS` has it: found {found:?}");
+    }
+
+    // `WIDE_C` of `src/dyadic/atan/acc_atan2.rs` is floor(2^255 / (2k + 1)) for k from 0 to 12:
+    // c (2k + 1) <= 2^255 < (c + 1) (2k + 1) for each entry c, with the products by `mul_wide`.
+    #[test]
+    fn wide_c_exact() {
+        // c d as a pair, or `None` where it is 2^256 or above.
+        let times = |(hi, lo): (u128, u128), d: u128| {
+            let (h, l) = mul_wide(lo, d);
+            Some((hi.checked_mul(d)?.checked_add(h)?, l))
+        };
+        let top = (1 << 127, 0);
+        for (k, &c) in acc_atan2::WIDE_C.iter().enumerate() {
+            let d = 2 * k as u128 + 1;
+            let (lo, carry) = c.1.overflowing_add(1);
+            let c1 = (c.0 + u128::from(carry), lo);
+            assert!(
+                times(c, d).is_some_and(|p| p <= top) && times(c1, d).is_none_or(|p| p > top),
+                "WIDE_C[{k}] = {c:?} is not floor(2^255 / {d})"
+            );
+        }
+    }
+
+    // `mul_hi` of `src/dyadic/atan/acc_atan2.rs` gives floor(a b / 2^256), and ceil(a b / 2^256)
+    // up, as `rug`'s integers compute them, at pairs of extreme halves and at random pairs of
+    // random lengths.
+    #[test]
+    fn mul_hi_exact() {
+        use rug::Integer;
+        let int = |(hi, lo): (u128, u128)| (Integer::from(hi) << 128u32) + lo;
+        let halves = [
+            0,
+            1,
+            u128::from(u64::MAX),
+            1 << 64,
+            (1 << 127) - 1,
+            1 << 127,
+            u128::MAX - 1,
+            u128::MAX,
+        ];
+        let mut pairs: Vec<(u128, u128)> = halves
+            .iter()
+            .flat_map(|&hi| halves.iter().map(move |&lo| (hi, lo)))
+            .collect();
+        let mut rng = Rng(213);
+        let random = |rng: &mut Rng| {
+            let hi = (u128::from(rng.next()) << 64 | u128::from(rng.next())) >> rng.below(128);
+            let lo = u128::from(rng.next()) << 64 | u128::from(rng.next());
+            (hi, lo)
+        };
+        for _ in 0..20_000 {
+            pairs.push(random(&mut rng));
+        }
+        let ones = (Integer::from(1) << 256u32) - 1u32;
+        for (n, &a) in pairs.iter().enumerate() {
+            // Each pair with the next, and with itself, as `wide_small` squares.
+            for b in [a, pairs[(n + 1) % pairs.len()]] {
+                let p = int(a) * int(b);
+                let floor = Integer::from(&p >> 256u32);
+                let ceil = (p + &ones) >> 256u32;
+                for (up, want) in [(false, floor), (true, ceil)] {
+                    let got = acc_atan2::mul_hi(a, b, up);
+                    assert!(
+                        int(got) == want,
+                        "mul_hi({a:?}, {b:?}, {up}) = {got:?}, not {want}"
+                    );
+                }
+            }
+        }
+    }
+
+    // The arguments of atan2 in `src/cr/tests/mpfr/hard_cases.wc`, as (y, x), each once, in the
+    // order of the file.
+    fn hard_case_args2() -> Vec<(f64, f64)> {
+        let src = include_str!("../../cr/tests/mpfr/hard_cases.wc");
+        let mut seen = std::collections::HashSet::new();
+        let mut name = "";
+        let mut args = vec![];
+        for line in src.lines() {
+            if let Some(rest) = line.strip_prefix("@ ") {
+                name = rest.split_whitespace().next().unwrap_or("");
+            } else if name == "atan2" {
+                let Some((y, x)) = line.split('#').next().and_then(|w| w.split_once(',')) else {
+                    continue;
+                };
+                let (y, x) = (parse(y.trim()), parse(x.trim()));
+                if seen.insert((y.to_bits(), x.to_bits())) {
+                    args.push((y, x));
+                }
+            }
+        }
+        assert!(!args.is_empty(), "no arguments of atan2 in hard_cases.wc");
+        args
+    }
+
+    // Checks the accurate stage of atan2 at (y, x), as `check_acc` checks that of the function
+    // `i`: its bounds hold atan2(y, x), by MPFR at 400 bits, and each of its roundings is MPFR's
+    // where it gives one. Returns log2 of the relative width of the bounds where |atan2(y, x)| is
+    // at least 2^-7, -∞ where it is below, and `None` where the stage declined, and then in every
+    // rounding: also where its lower bound is 0, at which `wide_dyadic` declines.
+    fn check_acc2(y: f64, x: f64) -> Option<f64> {
+        let what = format!("the accurate stage of atan2({y:e}, {x:e})");
+        let got = [
+            acc_atan2_dir(y, x, false),
+            acc_atan2_dir(y, x, true),
+            acc_atan2_near(y, x),
+        ];
+        let raw = acc_atan2::acc_atan2(y, x);
+        let Some((rl, rh, neg)) = raw.filter(|r| r.0 != (0, 0)) else {
+            assert!(got == [None; 3], "{what}: declined, but rounded");
+            return None;
+        };
+        let float = |(hi, lo): (u128, u128)| {
+            ((Float::with_val(400, hi) << 128u32) + Float::with_val(400, lo)) >> 190u32
+        };
+        let (fl, fh) = (float(rl), float(rh));
+        let (yf, xf) = (Float::with_val(400, y), Float::with_val(400, x));
+        let at = |r| Float::with_val_round(400, yf.atan2_ref(&xf), r).0;
+        let (vl, vh) = (at(Round::Down), at(Round::Up));
+        let (vl, vh) = if neg { (-vh, -vl) } else { (vl, vh) };
+        assert!(
+            neg == (y < 0.0) && fl <= vl && vh <= fh,
+            "{what}: [{fl}, {fh}] does not hold |atan2(y, x)| in [{vl}, {vh}]"
+        );
+        let want = [atan2_rd(y, x), atan2_ru(y, x), atan2_rn(y, x)];
+        for (r, (g, w)) in got.iter().zip(want).enumerate() {
+            assert!(
+                g.is_none_or(|g| same(g, w)),
+                "{what}, {}: {g:?} != MPFR's {w:e}",
+                MODES[r]
+            );
+        }
+        if vl < pow2(-7) {
+            return Some(f64::NEG_INFINITY);
+        }
+        let w = Float::with_val(400, &fh - &fl) / &fl;
+        Some(w.to_f64().log2())
+    }
+
+    // The accurate stage of atan2 holds atan2(y, x) and gives MPFR's roundings, at random
+    // arguments of both signs with |y| / |x| log-uniform from 2^-60 to 2^61, or uniform from 1/2
+    // to 2, where the reduction takes i up to 64 and turns over at |y| = |x|, and at the hard
+    // cases of atan2 in `src/cr/tests/mpfr/hard_cases.wc`. Its bounds are at most 2^-180 of
+    // atan2(y, x) apart where |atan2(y, x)| is at least 2^-7, it gives bounds at every hard case
+    // with |y| and |x| normal and |y| / |x| at least 2^-180, and no exact check of the stage
+    // fails at these arguments (`check_failures`).
+    #[test]
+    fn acc_atan2_bounds_hold() {
+        let mut rng = Rng(213);
+        check_failures();
+        let mut args = hard_case_args2();
+        let hard = args.len();
+        for n in 0..20_000 {
+            let x = random_sign(&mut rng) * log_uniform(&mut rng, -300, 300);
+            let q = if n % 4 == 0 {
+                0.5 + rng.below(1 << 53) as f64 / (1u64 << 53) as f64 * 1.5
+            } else {
+                log_uniform(&mut rng, -60, 60)
+            };
+            args.push((random_sign(&mut rng) * x.abs() * q, x));
+        }
+        let normal = f64::MIN_POSITIVE..=f64::MAX;
+        let (mut declined, mut widest) = (0, f64::NEG_INFINITY);
+        for (n, &(y, x)) in args.iter().enumerate() {
+            match check_acc2(y, x) {
+                Some(w) => widest = widest.max(w),
+                None if n < hard
+                    && normal.contains(&y.abs())
+                    && normal.contains(&x.abs())
+                    && (y / x).abs() >= pow2(-180) =>
+                {
+                    declined += 1;
+                }
+                None => {}
+            }
+        }
+        println!(
+            "atan2: {} arguments, {declined} hard cases declined, widest 2^{widest:.2}",
+            args.len()
+        );
+        assert!(widest <= -180.0, "atan2: bounds 2^{widest:.2} wide");
+        assert_eq!(
+            declined, 0,
+            "atan2: the stage declined hard cases in its domain"
+        );
+        assert_eq!(check_failures(), 0, "atan2: an exact check failed");
+    }
+
+    // For each rounding of `MODES`, the arguments of atan2 in `src/cr/tests/mpfr/hard_cases.wc`
+    // at which the test of the second stage of the fast path fails, so that the call reaches the
+    // accurate stage, as ((y, x), whether the stage settles it), as `acc_settles` finds them:
+    // with the stage off, `ziv` or `ziv_near` computes atan2(y, x), and with it on, it settles
+    // (y, x) where `ziv_level` gives (0, 0), and otherwise the same level as with it off. Those
+    // at which the first stage sends atan2 to `ziv` or `ziv_near` at once (`Some(None)`), past
+    // the stage, reach it at the same level with the stage on and off, and are not listed.
+    // atan2 gives MPFR's roundings at each (`check2`).
+    fn acc2_settles() -> [Vec<((f64, f64), bool)>; 3] {
+        let mut out: [Vec<((f64, f64), bool)>; 3] = Default::default();
+        for (y, x) in hard_case_args2() {
+            for (r, up) in [Some(false), Some(true), None].into_iter().enumerate() {
+                set_inv_trig_acc(false);
+                let (off, level_off) = with_level2(y, x, up);
+                set_inv_trig_acc(true);
+                let (on, level_on) = with_level2(y, x, up);
+                let what = format!("atan2({y:e}, {x:e}), {}", MODES[r]);
+                assert!(same(on, off), "{what}");
+                if level_off == (0, 0) {
+                    continue;
+                }
+                let first = match up {
+                    Some(up) => fast_atan2_dir1::<false>(y, x, up),
+                    None => fast_atan2_near1::<false>(y, x),
+                };
+                if first == Some(None) {
+                    assert!(level_on == level_off, "{what}: past the stage");
+                } else {
+                    assert!(level_on == (0, 0) || level_on == level_off, "{what}");
+                    out[r].push(((y, x), level_on == (0, 0)));
+                }
+            }
+            super::check2(y, x);
+        }
+        out
+    }
+
+    // For each rounding of `MODES`, in that order, as (n, left): of the arguments of atan2 in
+    // `src/cr/tests/mpfr/hard_cases.wc`, the n that reach the accurate stage, and those at which
+    // it declines, so that `ziv` or `ziv_near` computes atan2(y, x), with and without an FMA.
+    // It settles the others.
+    const ACC2_PINS: [(usize, &[(f64, f64)]); 3] = [(11, &[]), (11, &[]), (14, &[])];
+
+    // Of the hard cases of atan2, as many reach the accurate stage as `ACC2_PINS` says, and the
+    // stage leaves to `ziv` and `ziv_near` those that it lists, and only those, as
+    // `acc2_settles` finds them.
+    #[test]
+    fn acc_atan2_settle_pins() {
+        let mut found = vec![];
+        for (r, cases) in acc2_settles().iter().enumerate() {
+            let left: Vec<_> = cases.iter().filter(|c| !c.1).map(|c| c.0).collect();
+            println!(
+                "atan2 {}: {} reach the stage, {} settled, left {left:?}",
+                MODES[r],
+                cases.len(),
+                cases.len() - left.len()
+            );
+            found.push((cases.len(), left));
+        }
+        let pins: Vec<_> = ACC2_PINS
+            .iter()
+            .map(|&(n, left)| (n, left.to_vec()))
+            .collect();
+        assert!(found == pins, "not as `ACC2_PINS` has it: found {found:?}");
     }
 
     // Writes `src/dyadic/atan/acc_table.rs` and `rocq/theories/ModelAccAtanTable.v` with the

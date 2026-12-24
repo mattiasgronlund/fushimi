@@ -3,8 +3,9 @@
     [atan_dir] and [atan2_dir] of [DyadicAtan] in [Model.v] apply the
     rules of [DyAtanTiny.v] for tiny arguments and quotients, [pi_times]
     for atan at [|x| >= 2^54] ([atan_huge_post]) and for atan2 at
-    [x = ±0], and otherwise the fast path, for atan the accurate stage
-    of [AccAtan.v] ([AccAtan.acc_atan_dir_correct]), and the driver
+    [x = ±0], and otherwise the fast path, the accurate stage of
+    [AccAtan.v] for atan ([AccAtan.acc_atan_dir_correct]) and of
+    [AccAtan2.v] for atan2 ([AccAtan2.fast_acc_atan2_dir_correct]), and the driver
     [ziv] where they decline, to the enclosures of [ev_atan_correct] and
     [ev_atan2_correct].
     [atan_dir_post] and [atan2_dir_post] prove, for any driver [z] in
@@ -35,7 +36,7 @@ From Fushimi Require Import Model Mpfr Limbs Elementary LogReal AtanReal DyRound
   DyDriver DyGrow DyConst DyExpCore DyExpRules DyExp ExpReal DyHypRules DyLogRules DyLogCore
   DyLog DyLogHyp AtanSeries AtanIdent DyConstPi DyAtanTiny DyAtanCore MpfrRound FastAtan
   AtanPiConst.
-From Fushimi Require PiBounds PiTight AccAtan.
+From Fushimi Require PiBounds PiTight AccAtan AccAtan2.
 
 Open Scope Z_scope.
 
@@ -509,7 +510,9 @@ Qed.
 
 (** At [y = ±0] (so [x > 0]), [y] is [atan2 0 x = 0]; at [x = ±0],
     [π/2] of the sign of [y]; for [x > 0] and an exact tiny [y / x], the
-    rule of [atan_tiny_rule]; and otherwise the loop. *)
+    rule of [atan_tiny_rule]; and otherwise the fast path and the
+    accurate stage ([AccAtan2.fast_acc_atan2_dir_correct]), and the loop
+    where they decline. *)
 Lemma atan2_dir_post :
   forall z post, rounds_post post -> driver_post z post ->
   forall y x up v,
@@ -568,12 +571,16 @@ destruct (gt x zero) eqn:Gx; cbv beta iota in H.
     destruct (tiny_quotient_correct y x q Fy Fx G1 Eq) as (Fq & Vq & Tq).
     rewrite (Ratan2_pos_x _ _ G1), <- Vq.
     apply Hp. exact (atan_tiny_rule q up Fq Tq).
-  + destruct (DyadicAtan.fast_atan2_dir false y x up) eqn:F; cbv iota in H.
-    { injection H as <-. apply Hp. exact (fast_atan2_dir_correct false y x up _ Fy Fx Z2 X2 F). }
+  + destruct (DyadicAtan.fast_acc_atan2_dir false y x up) as [[w|]|] eqn:F; cbv beta iota in H;
+      [| | discriminate H].
+    { injection H as <-. apply Hp.
+      exact (AccAtan2.fast_acc_atan2_dir_correct false y x up _ Fy Fx Z2 X2 F). }
     apply (Hz (DyadicAtan.ev_atan2 y x) up 1%nat); [|exact H].
     intros n a Hn Ha. exact (ev_atan2_correct y x n a Hn Fy Fx Z2 X2 Ha).
-- destruct (DyadicAtan.fast_atan2_dir false y x up) eqn:F; cbv iota in H.
-  { injection H as <-. apply Hp. exact (fast_atan2_dir_correct false y x up _ Fy Fx Z2 X2 F). }
+- destruct (DyadicAtan.fast_acc_atan2_dir false y x up) as [[w|]|] eqn:F; cbv beta iota in H;
+    [| | discriminate H].
+  { injection H as <-. apply Hp.
+    exact (AccAtan2.fast_acc_atan2_dir_correct false y x up _ Fy Fx Z2 X2 F). }
   apply (Hz (DyadicAtan.ev_atan2 y x) up 1%nat); [|exact H].
   intros n a Hn Ha. exact (ev_atan2_correct y x n a Hn Fy Fx Z2 X2 Ha).
 Qed.
@@ -608,8 +615,10 @@ destruct (eq x DyadicExp.neg_infinity); [apply pi_times_strict|].
 destruct (eq x zero); [apply pi_times_strict|].
 destruct (gt x zero).
 - destruct (DyadicAtan.tiny_quotient y x) as [[q|]|]; [exact (fun h => h) | | exact (fun h => h)].
-  destruct (DyadicAtan.fast_atan2_dir false y x up); [exact (fun h => h) | apply ziv_strict_ziv].
-- destruct (DyadicAtan.fast_atan2_dir false y x up); [exact (fun h => h) | apply ziv_strict_ziv].
+  destruct (DyadicAtan.fast_acc_atan2_dir false y x up) as [[w|]|]; cbv beta iota;
+    [exact (fun h => h) | apply ziv_strict_ziv | exact (fun h => h)].
+- destruct (DyadicAtan.fast_acc_atan2_dir false y x up) as [[w|]|]; cbv beta iota;
+    [exact (fun h => h) | apply ziv_strict_ziv | exact (fun h => h)].
 Qed.
 
 Lemma atan2_dir_inf_pos :

@@ -9,11 +9,13 @@
     fast path returns an [option] whose [None] declines, so that the
     driver goes on to the accurate stage, which returns at every finite
     [x] ([AccAtan.acc_atan_dir_some] and [AccAtan.acc_atan_near_some]),
-    and where it declines to [ziv] or [ziv_near]; and these return by
-    [ziv_some] and [ziv_near_some] of [DyNoPanic.v], as the evaluations
-    [ev_atan] at a finite [x] and [ev_atan2] at finite [y <> 0] and
-    [x <> 0], the only arguments at which the drivers call them, return a
-    valid enclosure at every level ([ev_atan_some] and [ev_atan2_some]).
+    and for atan2 at every [y] and [x] ([AccAtan2.fast_acc_atan2_dir_some]
+    and [AccAtan2.acc_atan2_near_some]), and where it declines to [ziv] or
+    [ziv_near]; and these return by [ziv_some] and [ziv_near_some] of
+    [DyNoPanic.v], as the evaluations [ev_atan] at a finite [x] and
+    [ev_atan2] at finite [y <> 0] and [x <> 0], the only arguments at
+    which the drivers call them, return a valid enclosure at every level
+    ([ev_atan_some] and [ev_atan2_some]).
     The quotients of atan2's rules at [x > 0] return too
     ([tiny_quotient_some] and [midpoint_quotient_some]). *)
 
@@ -24,7 +26,7 @@ From Fushimi Require Import Model Mpfr Limbs Elementary LogReal AtanReal DyRound
   DyLogCore DyLog DyLogHyp AtanSeries AtanIdent DyConstPi DyAtanTiny DyAtanCore DyAtan
   MpfrRound NearF64 DyConvNear DyDriverNear DyAtanMidQ DyAtanNear AtanPiConst DyNoPanic
   DyAtanEnclSome.
-From Fushimi Require AccAtan.
+From Fushimi Require AccAtan AccAtan2.
 
 Open Scope Z_scope.
 
@@ -277,8 +279,9 @@ Qed.
 
 (** NaN gives NaN; the zero and infinite arguments [pi_times_with] at
     [±1/4], [±1/2], [±3/4] or [±1], or [y] or [±0]; and the others, finite
-    [y <> 0] and [x <> 0], the quotient's rule at [x > 0], the fast path
-    or [ziv] of [ev_atan2 y x]. *)
+    [y <> 0] and [x <> 0], the quotient's rule at [x > 0], the fast path,
+    the accurate stage ([AccAtan2.fast_acc_atan2_dir_some]) or [ziv] of
+    [ev_atan2 y x]. *)
 Theorem atan2_dir_some : forall y x up, exists v, DyadicAtan.atan2_dir y x up = Some v.
 Proof.
 intros y x up. unfold DyadicAtan.atan2_dir, DyadicAtan.atan2_dir_with.
@@ -298,12 +301,15 @@ pose proof (as_finite x Nx Xi Xn) as Fx.
 pose proof (proj2 (atn_eq_zero y Fy) Ey0) as Y0.
 pose proof (proj2 (atn_eq_zero x Fx) Ex0) as X0.
 assert (Hf : exists v,
-  match DyadicAtan.fast_atan2_dir false y x up with
-  | Some r => Some r
-  | None => Dyadic.ziv (DyadicAtan.ev_atan2 y x) up 1
+  match DyadicAtan.fast_acc_atan2_dir false y x up with
+  | Some r =>
+      match r with Some v => Some v | None => Dyadic.ziv (DyadicAtan.ev_atan2 y x) up 1 end
+  | None => None
   end = Some v).
-{ destruct (DyadicAtan.fast_atan2_dir false y x up); [eexists; reflexivity|].
-  apply ziv_some. intros n Hn. exact (ev_atan2_some y x n Hn Fy Fx Y0 X0). }
+{ destruct (DyadicAtan.fast_acc_atan2_dir false y x up) as [[w|]|] eqn:A; cbv beta iota.
+  - eexists; reflexivity.
+  - apply ziv_some. intros n Hn. exact (ev_atan2_some y x n Hn Fy Fx Y0 X0).
+  - exfalso. exact (AccAtan2.fast_acc_atan2_dir_some false y x up A). }
 destruct (gt x zero) eqn:Gx; cbv iota; [|exact Hf].
 destruct (tiny_quotient_some y x Fy Fx (proj1 (atn_gt_zero x Fx) Gx)) as (q & Eq).
 rewrite Eq. cbv iota.
@@ -332,9 +338,16 @@ pose proof (as_finite x Nx Xi Xn) as Fx.
 pose proof (proj2 (atn_eq_zero y Fy) Ey0) as Y0.
 pose proof (proj2 (atn_eq_zero x Fx) Ex0) as X0.
 assert (Hf : exists v, DyadicAtan.atan2_fast_near_with Dyadic.ziv_near y x = Some v).
-{ unfold DyadicAtan.atan2_fast_near_with.
-  destruct (DyadicAtan.fast_atan2_near false y x); [eexists; reflexivity|].
-  apply ziv_near_some. intros n Hn. exact (ev_atan2_some y x n Hn Fy Fx Y0 X0). }
+{ assert (Z : exists v, Dyadic.ziv_near (DyadicAtan.ev_atan2 y x) 1 = Some v)
+    by (apply ziv_near_some; intros n Hn; exact (ev_atan2_some y x n Hn Fy Fx Y0 X0)).
+  unfold DyadicAtan.atan2_fast_near_with, DyadicAtan.acc_ziv_atan2_near_with.
+  destruct (DyadicAtan.fast_atan2_near1 false y x) as [[w|]|]; cbv beta iota;
+    [eexists; reflexivity | exact Z |].
+  destruct (DyadicAtan.fast_atan2_near2 false y x) as [w|]; cbv beta iota; [eexists; reflexivity |].
+  destruct (DyadicAtan.acc_atan2_near y x) as [[w|]|] eqn:A; cbv beta iota.
+  - eexists; reflexivity.
+  - exact Z.
+  - exfalso. exact (AccAtan2.acc_atan2_near_some y x A). }
 destruct (gt x zero) eqn:Gx; cbv iota; [|exact Hf].
 pose proof (proj1 (atn_gt_zero x Fx) Gx) as Px.
 destruct (midpoint_quotient_some y x Fy Fx Px) as (mq & Emq).

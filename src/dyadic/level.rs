@@ -6,7 +6,7 @@
 // `fma`, `fma_copy`, compiled with that target feature, in which `two_prod_err::<true>` is one
 // FMA instruction; on any other, `dekker_copy`. Every function on the path from
 // `<f>_with::<true>` to `two_prod_err::<true>` is `#[inline(always)]` under that `cfg`, so that
-// `fma_copy` compiles it with the feature, but for `fast_atan2_dir2` of `atan.rs`, which stays
+// `fma_copy` compiles it with the feature, but for `fast_acc_atan2_dir2` of `atan.rs`, which stays
 // `#[inline(never)]`. Compiled without the feature, its copy with `FMA` true computes
 // `two_prod_err` with a call of the library's `fma`, which rounds as the instruction does. The
 // four band helpers of `trig.rs`, `fast_band`, `fast_band_big`, `fast_tan_band` and

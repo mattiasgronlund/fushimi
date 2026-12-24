@@ -2,9 +2,12 @@
 // `rocq/theories/ModelAccAtanTable.v`, which transcribes it: change that test, not this file.
 
 /// floor(atan(i / 64) 2^190) for i from 0 to 64, the table of the accurate stage of atan, asin
-/// and acos in `src/dyadic/atan/acc.rs`, each as its three 64-bit limbs from the lowest:
+/// and acos in `src/dyadic/atan/acc.rs`, and of that of atan2 (`wide_angle` in
+/// `src/dyadic/atan/acc_atan2.rs`), each as its three 64-bit limbs from the lowest:
 /// atan(i / 64) is in [T, T + 1] at 2^-190 for the entry T. `ModelAccAtanTable.v` transcribes
-/// it, and the test `acc_atan_table` checks it against MPFR.
+/// it, for the proofs of `acc_angle_correct` in `rocq/theories/AccAtanAngle.v` and of
+/// `wide_angle_correct` in `rocq/theories/AccAtan2.v`, and the test `acc_atan_table` checks it
+/// against MPFR.
 pub(super) const ACC_ATAN: [[u64; 3]; 65] = [
     [0x0000000000000000, 0x0000000000000000, 0x0000000000000000],
     [0x4820ef65c10deef4, 0xbbe78c564015f760, 0x00fffaaadddb94d5],
