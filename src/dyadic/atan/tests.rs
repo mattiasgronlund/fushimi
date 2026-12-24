@@ -3998,8 +3998,8 @@ mod mpfr {
     }
 
     // `mul_hi` of `src/dyadic/atan/acc_atan2.rs` gives floor(a b / 2^256), and ceil(a b / 2^256)
-    // up, as `rug`'s integers compute them, at pairs of extreme halves and at random pairs of
-    // random lengths.
+    // up, and `sqr_hi` floor(a^2 / 2^256), as `rug`'s integers compute them, at pairs of extreme
+    // halves and at random pairs of random lengths.
     #[test]
     fn mul_hi_exact() {
         use rug::Integer;
@@ -4029,7 +4029,10 @@ mod mpfr {
         }
         let ones = (Integer::from(1) << 256u32) - 1u32;
         for (n, &a) in pairs.iter().enumerate() {
-            // Each pair with the next, and with itself, as `wide_small` squares.
+            let square = (int(a) * int(a)) >> 256u32;
+            let got = acc_atan2::sqr_hi(a);
+            assert!(int(got) == square, "sqr_hi({a:?}) = {got:?}, not {square}");
+            // Each pair with the next, and with itself.
             for b in [a, pairs[(n + 1) % pairs.len()]] {
                 let p = int(a) * int(b);
                 let floor = Integer::from(&p >> 256u32);
@@ -4045,15 +4048,87 @@ mod mpfr {
         }
     }
 
-    // `wide_quot` of `src/dyadic/atan/acc_atan2.rs` gives [ql, ql + 2] with ql b <= a 2^254 <=
-    // (ql + 2) b, as `rug`'s integers compute them, and no exact check of it fails
+    // Whether n 2^127 / b >= 2^128 - 3 2^74 - 2^65, where the `f64` quotient of n and b may be
+    // 2^128, as the comment in `quot` of `src/dyadic/atan/acc.rs` says, so that `quot_mid` and
+    // `wide_quot` of `src/dyadic/atan/acc_atan2.rs` may be `None`.
+    fn near_end(n: rug::Integer, b: u128) -> bool {
+        let least = (rug::Integer::from(1) << 128u32) - (3u128 << 74) - (1u128 << 65);
+        n << 127u32 >= least * b
+    }
+
+    // `quot_mid` of `src/dyadic/atan/acc_atan2.rs` gives a q with (q - 2^28) b <= a 2^127 <=
+    // (q + 2^28) b, as `rug`'s integers compute them, and no exact check of it fails
+    // (`check_failures`), for b of [2^127, 2^128), at random and near 2^127, and a below 2^128:
+    // 0 (which gives q = 0) and 1, at random, of random lengths and below 2^30, and near 2^128 and
+    // near 2 b. It may be `None` only where a 2^127 / b is near 2^128 (`near_end`). Some q are
+    // below 2^28, where `wide_quot` takes the lower bound at 0, and some from 2^128 - 2^100 up,
+    // which the arguments of the test `wide_quot_exact` do not give.
+    #[test]
+    fn quot_mid_exact() {
+        use rug::Integer;
+        let (one, max) = (1 << 127, u128::MAX);
+        let err = 1u128 << 28;
+        let mut rng = Rng(220);
+        let random = |rng: &mut Rng| u128::from(rng.next()) << 64 | u128::from(rng.next());
+        let short = |rng: &mut Rng| random(rng) >> rng.below(128);
+        let mut args = vec![];
+        for n in 0..40_000 {
+            // b = 2^127 + t.
+            let t = random(&mut rng) >> 1 >> if n % 2 == 0 { 0 } else { rng.below(127) };
+            let b = one + t;
+            // 2 b - 1 less a random number, or 2^128 - 1 where that is not below 2^128.
+            let near = max - short(&mut rng).saturating_sub(2 * t);
+            args.extend([
+                (0, b),
+                (1, b),
+                (short(&mut rng), b),
+                (random(&mut rng) >> 98, b),
+                (max - short(&mut rng), b),
+                (near, b),
+            ]);
+        }
+        let (mut low, mut high, mut declined) = (0, 0, 0);
+        check_failures();
+        for (a, b) in args {
+            let what = format!("quot_mid({a:#x}, {b:#x})");
+            let got = acc_atan2::quot_mid(a, b);
+            let failures = check_failures();
+            let Some(q) = got else {
+                assert!(
+                    near_end(Integer::from(a), b),
+                    "{what} is `None`, with {failures} failed checks"
+                );
+                declined += 1;
+                continue;
+            };
+            assert_eq!(failures, 0, "{what}: an exact check failed");
+            let n = Integer::from(a) << 127u32;
+            assert!(
+                (Integer::from(q) - err) * b <= n && n <= (Integer::from(q) + err) * b,
+                "{what} = {q:#x} is not within 2^28 of a 2^127 / b"
+            );
+            assert!(a != 0 || q == 0, "{what} = {q:#x}, not 0");
+            low += usize::from(a != 0 && q < err);
+            high += usize::from(max - q < 1 << 100);
+        }
+        println!("quot_mid: {low} below 2^28, {high} near 2^128, {declined} declined");
+        assert!(low > 0, "no a > 0 gives a result below 2^28");
+        assert!(high > 0, "no result is from 2^128 - 2^100 up");
+    }
+
+    // `wide_quot` of `src/dyadic/atan/acc_atan2.rs` gives [ql, qh] with ql b <= a 2^254 <= qh b, as
+    // `rug`'s integers compute them, with qh = ql + 2^29 or, where the second digit q2 is below
+    // 2^28, with ql a multiple of 2^127 and qh = ql + q2 + 2^28, and no exact check of it fails
     // (`check_failures`), for a and b of [2^127, 2^128): m 2^75 for the 53-bit m of `f64`s, and
     // with all their bits random, each at random, with a = b, with a = 2^127 and with
-    // b = 2^128 - 1, and at the ends of the range. It may be `None` only where the quotient of one
-    // of its two divisions, a 2^127 / b or r 2^127 / b, is at least 2^128 - 3 2^74 - 2^65, as the
-    // comment in `quot` of `src/dyadic/atan/acc.rs` says. The test takes a = 2^128 - 1 with
-    // b = 2^127, where it is `None`, and other a and b on both sides of the ends of the range
-    // where that can happen.
+    // b = 2^128 - 1, at the ends of the range, and with a chosen to give r = a 2^127 mod b: a small
+    // r, where q2 is 0, below 2^28 or above, and an r near b, or near 0 with b near 2^128. It may
+    // be `None` only as the comment on `wide_quot` says: where the quotient of one of its two
+    // divisions, a 2^127 / b or r 2^127 / b, is near 2^128 (`near_end`), and, with a failed check,
+    // where a 2^127 / b is within 2^-23, for the 2^-24 or so of that comment, of an integer above
+    // it, or of one below it with r + b >= 2^128. The test takes a = 2^128 - 1 with b = 2^127,
+    // where it is `None`, and other a and b on both sides of the ends of the ranges where that can
+    // happen.
     #[test]
     fn wide_quot_exact() {
         use rug::Integer;
@@ -4080,35 +4155,84 @@ mod mpfr {
             let mut random = || (u128::from(rng.next()) << 64 | u128::from(rng.next())) >> 53;
             args.push((max - random(), one + random()));
         }
-        // Whether n 2^127 / b >= 2^128 - 3 2^74 - 2^65.
-        let least = (Integer::from(1) << 128u32) - (3u128 << 74) - (1u128 << 65);
-        let near_end = |n: Integer, b: u128| n << 127u32 >= Integer::from(&least * b);
+        // From `given` on, a = r (2^127)^-1 mod b, or b more to be at least 2^127, so that
+        // a 2^127 mod b = r, for odd b.
+        let given = args.len();
+        let random = |rng: &mut Rng| u128::from(rng.next()) << 64 | u128::from(rng.next());
+        // Below 2^81 to 2^112, on both sides of the 2^103 to 2^104 of 2^-24 b.
+        let part = |rng: &mut Rng| random(rng) >> (16 + rng.below(32));
+        for n in 0..50_000 {
+            let b = random(&mut rng) | one | 1;
+            let (b, r) = match n % 5 {
+                0 => (b, random(&mut rng) >> 124),
+                1 => (b, random(&mut rng) >> 100),
+                2 => (b, random(&mut rng) >> 98),
+                3 => (b, b - 1 - part(&mut rng)),
+                _ => ((max - part(&mut rng)) | 1, part(&mut rng)),
+            };
+            let inv = Integer::from(one).invert(&Integer::from(b)).unwrap();
+            let a = (inv * r % b).to_u128().unwrap();
+            if let Some(a) = if a < one { a.checked_add(b) } else { Some(a) } {
+                args.push((a, b));
+            }
+        }
         let mut declined = vec![];
+        // At the given r, the number of second digits of 0, below 2^28 and from 2^28 up, and that
+        // of the `None`s with a 2^127 / b just below an integer and just above one.
+        let (mut digits, mut off) = ([0; 3], [0; 2]);
         check_failures();
-        for (a, b) in args {
+        for (n, (a, b)) in args.into_iter().enumerate() {
             let what = format!("wide_quot({a:#x}, {b:#x})");
             let got = acc_atan2::wide_quot(a, b);
             let failures = check_failures();
             let Some((ql, qh)) = got else {
-                // r is a 2^127 mod b, or b more where the first quotient is one less than the
-                // integer part.
-                let r = (Integer::from(a) << 127u32) % b + b;
+                // The remainder of the first digit is this r, or b more where that is one less
+                // than the integer part.
+                let r = (Integer::from(a) << 127u32) % b;
+                // Whether a 2^127 / b is just below an integer, or just above one with
+                // r + b >= 2^128.
+                let below = r > b - (b >> 23);
+                let above = r < b >> 23 && Integer::from(&r + b) > max;
                 assert!(
-                    near_end(Integer::from(a), b) || near_end(r, b),
+                    near_end(Integer::from(a), b)
+                        || near_end(r + b, b)
+                        || failures == 1 && (below || above),
                     "{what} is `None`, with {failures} failed checks"
                 );
+                if n >= given {
+                    off[0] += usize::from(below);
+                    off[1] += usize::from(above);
+                }
                 declined.push((a, b));
                 continue;
             };
             assert_eq!(failures, 0, "{what}: an exact check failed");
             let (ql, qh) = (int(ql), int(qh));
-            assert!(qh == Integer::from(&ql + 2u32), "{what}: [{ql}, {qh}]");
+            let w = Integer::from(&qh - &ql);
+            // The distance at a second digit of 0, and that from 2^28 up.
+            let (least, most) = (1u32 << 28, 1u32 << 29);
+            assert!(
+                w == most || (least..most).contains(&w) && ql.is_divisible_2pow(127),
+                "{what}: [{ql}, {qh}]"
+            );
+            if n >= given {
+                digits[usize::from(w != least) + usize::from(w == most)] += 1;
+            }
             let q = Integer::from(a) << 254u32;
             assert!(
                 ql * b <= q && q <= qh * b,
                 "{what} does not hold a 2^254 / b"
             );
         }
+        println!("wide_quot: second digits {digits:?}, declined {off:?}");
+        assert!(
+            !digits.contains(&0),
+            "no second digit of a kind: {digits:?}"
+        );
+        assert!(
+            !off.contains(&0),
+            "no `None` with a 2^127 / b near an integer, below or above: {off:?}"
+        );
         assert!(
             declined.contains(&(max, one)),
             "`wide_quot` gives bounds at 2^128 - 1 and 2^127: then allow it no `None`"

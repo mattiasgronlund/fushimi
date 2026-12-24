@@ -334,8 +334,9 @@ Proof.
   nia.
 Qed.
 
-(** Each step of [quot_loop] keeps [q] a [u128] by its [checked_u 128]. *)
-Local Lemma quot_loop_range :
+(** Each step of [quot_loop] keeps [q] a [u128] by its [checked_u 128].
+    [AccAtan2Arith.quot_mid_correct] uses it too. *)
+Lemma quot_loop_range :
   forall n a b bf q0 q, 0 <= q0 < 2 ^ 128 -> DyadicAtan.quot_loop n a b bf q0 = Some q ->
   0 <= q < 2 ^ 128.
 Proof.

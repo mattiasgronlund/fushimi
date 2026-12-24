@@ -84,8 +84,9 @@
 // and acos. These files build on `rocq/theories/AccPowArith.v` for the operations of
 // `src/dyadic/wide.rs`.
 // The accurate stage of atan2 (`src/dyadic/atan/acc_atan2.rs`) takes from this file `split`,
-// `acc_turn`, `quot_dn`, `bit_len`, `scaled`, `to_bounds`, the operations on pairs `add_pair`,
-// `sub_pair`, `shl_pair` and `shr_pair`, and the table `ACC_ATAN`.
+// `acc_turn`, `quot_dn`, `quot_loop`, the conversions `u128_f64` and `f64_u128`, `bit_len`,
+// `scaled`, `to_bounds`, the operations on pairs `add_pair`, `sub_pair`, `shl_pair` and
+// `shr_pair`, and the table `ACC_ATAN`.
 // `rocq/theories/AccAtan2Arith.v`, `rocq/theories/AccAtan2Poly.v` and
 // `rocq/theories/AccAtan2.v` prove that stage (the header of `acc_atan2.rs` says which file
 // proves what) from the proofs above of what it takes, and the comment on each of those
@@ -153,10 +154,10 @@ const TINY_ACOS: f64 = 1.0 / 18_889_465_931_478_580_854_784.0;
 
 // a + b, for pairs whose sum is below 2^256. `rocq/theories/Model.v` transcribes it
 // (`DyadicAtan.add_pair`) for the proofs of `rocq/theories/AccAtanArith.v`, and of
-// `mul_hi_correct` and `wide_quot_correct` in `rocq/theories/AccAtan2Arith.v` (through its
-// `Local` lemma `add_low`), `wide_q_step`, `wide_q_correct`, `wide_q_atan` and
-// `wide_small_correct` in `rocq/theories/AccAtan2Poly.v` and `wide_angle_correct` in
-// `rocq/theories/AccAtan2.v`.
+// `mul_hi_correct` and `wide_quot_correct` (through the `Local` lemma `add_low`) and
+// `sqr_hi_correct` in `rocq/theories/AccAtan2Arith.v`, `wide_q_step`, `wide_q_correct`,
+// `wide_q_atan` and `wide_small_correct` in `rocq/theories/AccAtan2Poly.v` and
+// `wide_angle_correct` in `rocq/theories/AccAtan2.v`.
 #[inline(always)]
 pub(super) fn add_pair(a: Pair, b: Pair) -> Pair {
     let (lo, carry) = a.1.overflowing_add(b.1);
@@ -190,8 +191,9 @@ pub(super) fn shl_pair((hi, lo): Pair, s: u32) -> Pair {
 // floor(a / 2^s) if not `up`, and ceil(a / 2^s) if `up`, for a pair a and s >= 0: as
 // `shr_dn` and `shr_up`, but to a pair. The ceiling is at most a, and so below 2^256.
 // `rocq/theories/Model.v` transcribes it (`DyadicAtan.shr_pair`) for the proofs of
-// `rocq/theories/AccAtanPoly.v` (`shr_pair_dn` and `shr_pair_up`), and of `wide_small_correct`
-// in `rocq/theories/AccAtan2Poly.v`.
+// `rocq/theories/AccAtanPoly.v` (`shr_pair_dn` and `shr_pair_up`), and of `sqr_hi_correct` in
+// `rocq/theories/AccAtan2Arith.v` and `wide_small_correct` in
+// `rocq/theories/AccAtan2Poly.v`.
 #[inline(always)]
 pub(super) fn shr_pair((hi, lo): Pair, s: u32, up: bool) -> Pair {
     let (q, dropped) = if s >= 256 {
@@ -234,9 +236,10 @@ const TWO_64: f64 = 18_446_744_073_709_551_616.0;
 // atan and 20 of asin and acos, 18 % of the instructions of atan to nearest and 24 % of those
 // of acos on CORE-MATH's hard cases with the conversions of `f64_u128` (callgrind, in a crate
 // that links `cr`, built for haswell, on 59d11120). Nothing rests on its value but how often
-// the checks of `quot_dn`, `quot_up` and `sqrt1m` pass. `rocq/theories/Model.v` transcribes it
-// (`DyadicAtan.u128_f64`) for `pair_f64`, `quot` and `sqrt1m`, whose proofs in
-// `rocq/theories/AccAtanArith.v` and `rocq/theories/AccAtanFront.v` need nothing of its value.
+// the checks of `quot_dn`, `quot_up`, `sqrt1m` and `quot_mid` of `acc_atan2.rs` pass.
+// `rocq/theories/Model.v` transcribes it (`DyadicAtan.u128_f64`) for `pair_f64`, `quot`,
+// `sqrt1m` and `quot_mid`, whose proofs in `rocq/theories/AccAtanArith.v`,
+// `rocq/theories/AccAtanFront.v` and `rocq/theories/AccAtan2Arith.v` need nothing of its value.
 // `pub(super)` for the test `u128_f64_close` of `src/dyadic/atan/tests.rs`, which checks it
 // with `rug`'s integers.
 #[inline(always)]
@@ -250,14 +253,15 @@ pub(super) fn u128_f64(x: u128) -> f64 {
 // (by 63 at most, as m is a `u64`), which leaves 0. e is taken at most 1150, and as 1150 where
 // the sign bit is set, so that the shift left is by at most 75 and the result below 2^128 for
 // every c: from 2^128 up, where the sign bit is set, and at +∞ and a NaN, it is m 2^75, not
-// `c as u128`. No caller passes a negative c, +∞ or a NaN, and only `quot` passes 2^128, where
-// its quotient is near 2^128 and the stage may then decline. Nothing rests on the value but how
-// often the exact checks of `quot_dn`, `quot_up` and `sqrt1m` pass. In place of `c as u128`,
-// which calls compiler-rt's `__fixunsdfti`: 20 instructions a call, 6 calls a stage call of
-// atan and 9 of asin and acos (as for `u128_f64`). `rocq/theories/Model.v` transcribes it
-// (`DyadicAtan.f64_u128`) for `quot` and `sqrt1m`, whose proofs need only that it is below
-// 2^128 (`f64_u128_range` in `rocq/theories/AccAtanArith.v`). `pub(super)` for the test
-// `f64_u128_exact` of `src/dyadic/atan/tests.rs`, which checks it with `rug`'s integers.
+// `c as u128`. No caller passes a negative c, +∞ or a NaN, and only `quot` and `quot_mid` of
+// `acc_atan2.rs` pass 2^128, where their quotient is near 2^128 and the stage may then decline.
+// Nothing rests on the value but how often the exact checks of `quot_dn`, `quot_up`, `sqrt1m`
+// and `quot_mid` pass. In place of `c as u128`, which calls compiler-rt's `__fixunsdfti`: 20
+// instructions a call, 6 calls a stage call of atan and 9 of asin and acos (as for `u128_f64`).
+// `rocq/theories/Model.v` transcribes it (`DyadicAtan.f64_u128`) for `quot`, `sqrt1m` and
+// `quot_mid`, whose proofs need only that it is below 2^128 (`f64_u128_range` in
+// `rocq/theories/AccAtanArith.v`). `pub(super)` for the test `f64_u128_exact` of
+// `src/dyadic/atan/tests.rs`, which checks it with `rug`'s integers.
 #[inline(always)]
 pub(super) fn f64_u128(c: f64) -> u128 {
     let b = c.to_bits();
@@ -338,9 +342,10 @@ fn quot_rem(a: u128, b: u128, q: u128) -> (bool, f64) {
 // (Q - q) b / b in `f64`, with the remainder (Q - q) b exact (`quot_rem`), which leaves q
 // within 2^-51 |Q - q| + 1 of Q. `rocq/theories/Model.v` transcribes it
 // (`DyadicAtan.quot_loop`) for the proofs of `quot`, `quot_dn` and `quot_up` in
-// `rocq/theories/AccAtanArith.v` (`quot_loop_range`).
+// `rocq/theories/AccAtanArith.v` (`quot_loop_range`), and of `quot_mid_correct` in
+// `rocq/theories/AccAtan2Arith.v`, which uses `quot_loop_range`.
 #[inline(always)]
-fn quot_loop(a: u128, b: u128, bf: f64, mut q: u128, n: u32) -> Option<u128> {
+pub(super) fn quot_loop(a: u128, b: u128, bf: f64, mut q: u128, n: u32) -> Option<u128> {
     for _ in 0..n {
         let (neg, r) = quot_rem(a, b, q);
         let c = f64_u128(r / bf);

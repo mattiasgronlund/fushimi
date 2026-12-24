@@ -24,19 +24,20 @@
     most [2^-186 u] = [2^69 u] at 2^-255, so that [atan u] lies in [[sl -
     2^69, sh] u] at 2^-255 ([wide_q_correct]), and so in [[sl, sh] u] for
     the [(sl, sh)] of [wide_q], which takes the 2^69 off ([wide_q_atan]).
-    For [u] in [[ql, qh] 2^e] with [qh = ql + 2], [wide_small ql qh e]
-    bounds [atan u] by the pairs [lo] and [hi] at 2^-190, with [hi <= 2^183
-    + 2^165] ([wide_small_correct]): [vl] and [vh = vl + 5] bound [u^2] at
-    2^-256, as [(ql 2^e)^2] is [ql^2 / 2^256] at 2^-256 shifted right by
-    [-2e - 512] ([mul_hi] and [AccAtanPoly.shr_pair_dn]), so that [ql^2 <
-    (vl + 1) 2^(-2e - 256)], and [qh^2 - ql^2 = 4 ql + 4 <= 4 2^256]; [vh
-    <= WIDE_VMAX] is checked; [wide_q_atan] then puts [atan u] in [[ql sl,
-    qh sh]] at 2^(e - 255), and [shr_pair] by [-191 - e >= 0] of the
-    products over 2^256 takes that to 2^-190. With s' = -191 - e, (hi - 1) 2^(s' +
-    256) < qh sh and qh^2 <= vh 2^(256 - 2e - 512), so (hi - 1)^2 2^386 <
-    vh sh^2 <= (2^242 + 2^223) (2^255 + 1)^2, below (2^183 + 2^164)^2
-    2^386. [Assumptions.v] prints the lemmas of this file that
-    [rocq/README.md] names. *)
+    For [u] in [[ql, qh] 2^e] with [qh <= ql + 2^29 < 2^256], [wide_small
+    ql qh e] bounds [atan u] by the pairs [lo] and [hi] at 2^-190, with
+    [hi <= 2^183 + 2^165] ([wide_small_correct]): [vl] and [vh = vl +
+    2^30 + 1] bound [u^2] at 2^-256, as [(ql 2^e)^2] is [ql^2 / 2^256] at
+    2^-256 shifted right by [-2e - 512] ([sqr_hi] and
+    [AccAtanPoly.shr_pair_dn]), so that [ql^2 < (vl + 1) 2^(-2e - 256)],
+    and [qh^2 <= (ql + 2^29)^2 = ql^2 + 2^30 (ql + 2^28) <= ql^2 + 2^30
+    2^256]; [vh <= WIDE_VMAX] is checked; [wide_q_atan] then puts [atan u]
+    in [[ql sl, qh sh]] at 2^(e - 255), and [shr_pair] by [-191 - e >= 0]
+    of the products over 2^256 takes that to 2^-190. With s' = -191 - e,
+    (hi - 1) 2^(s' + 256) < qh sh and qh^2 <= vh 2^(256 - 2e - 512), so
+    (hi - 1)^2 2^386 < vh sh^2 <= (2^242 + 2^223) (2^255 + 1)^2, below
+    (2^183 + 2^164)^2 2^386. [Assumptions.v] prints the lemmas of this
+    file that [rocq/README.md] names. *)
 
 From Stdlib Require Import ZArith Reals Lra Lia.
 From Flocq Require Import Core.Core.
@@ -571,45 +572,48 @@ Qed.
 
 (** ** [wide_small] *)
 
-(** For [u] in [[ql, qh] 2^e] with [qh = ql + 2], as [wide_quot] gives
-    them ([AccAtan2Arith.wide_quot_correct]), [wide_small ql qh e] bounds
-    [atan u] at 2^-190, below 2^183 + 2^165. *)
+(** For [u] in [[ql, qh] 2^e] with [qh] at most 2^29 above [ql], and [ql +
+    2^29] below 2^256, as [wide_quot] gives them
+    ([AccAtan2Arith.wide_quot_correct]), [wide_small ql qh e] bounds [atan
+    u] at 2^-190, below 2^183 + 2^165. *)
 Lemma wide_small_correct :
-  forall ql qh e lo hi u, pair_ok ql -> pair_ok qh -> pv qh = (pv ql + 2)%Z ->
+  forall ql qh e lo hi u, pair_ok ql -> pair_ok qh -> (pv qh <= pv ql + 2 ^ 29 < 2 ^ 256)%Z ->
   IZR (pv ql) * bpow radix2 e <= u <= IZR (pv qh) * bpow radix2 e ->
   DyadicAtan.wide_small ql qh e = Some (lo, hi) ->
   pair_ok lo /\ pair_ok hi /\ (pv hi <= 2 ^ 183 + 2 ^ 165)%Z /\
   IZR (pv lo) * bpow radix2 (-190) <= atan u <= IZR (pv hi) * bpow radix2 (-190).
 Proof.
-intros ql qh e lo hi u Pql Pqh Eqh [Hu1 Hu2] H.
+intros ql qh e lo hi u Pql Pqh Dqh [Hu1 Hu2] H.
 unfold DyadicAtan.wide_small in H.
 destruct (checked_u 32 (-2 * e - 512)) as [s |] eqn:Es; [| discriminate H].
 cbv beta iota zeta in H.
 apply checked_u_range in Es. destruct Es as [Es Hs]. subst s.
 set (s := (-2 * e - 512)%Z) in *.
 (* [v] in [[vl, vh]] at 2^-256 *)
-destruct (mul_hi_dn ql ql Pql Pql) as [Pml Dml].
-assert (Uml : (pv ql * pv ql < (pv (DyadicAtan.mul_hi ql ql false) + 1) * 2 ^ 256)%Z).
-{ rewrite (proj2 (mul_hi_correct ql ql false Pql Pql)). cbn [andb]. rewrite Z.add_0_r.
-  pose proof (Z.mul_succ_div_gt (pv ql * pv ql) (2 ^ 256) ltac:(lia)). lia. }
+destruct (sqr_hi_correct ql Pql) as [Pml Vml].
+assert (Dml : (pv (DyadicAtan.sqr_hi ql) * 2 ^ 256 <= pv ql * pv ql)%Z).
+{ rewrite Vml. pose proof (Z.mul_div_le (pv ql * pv ql) (2 ^ 256) ltac:(lia)). lia. }
+assert (Uml : (pv ql * pv ql < (pv (DyadicAtan.sqr_hi ql) + 1) * 2 ^ 256)%Z).
+{ rewrite Vml. pose proof (Z.mul_succ_div_gt (pv ql * pv ql) (2 ^ 256) ltac:(lia)). lia. }
+clear Vml.
 destruct (shr_pair_dn _ s Pml ltac:(lia)) as (Pvl & Dvl & Uvl).
-set (vl := DyadicAtan.shr_pair (DyadicAtan.mul_hi ql ql false) s false) in *.
-set (ml := DyadicAtan.mul_hi ql ql false) in *.
+set (vl := DyadicAtan.shr_pair (DyadicAtan.sqr_hi ql) s false) in *.
+set (ml := DyadicAtan.sqr_hi ql) in *.
 pose proof (pv_nonneg ql Pql) as Nql. pose proof (pv_nonneg qh Pqh) as Nqh.
 pose proof (pv_nonneg _ Pvl) as Nvl.
 assert (Ns : (0 < 2 ^ s)%Z) by (apply Z.pow_pos_nonneg; lia).
-assert (Bqh : (pv qh < 2 ^ 256)%Z) by (destruct Pqh; unfold pv; lia).
-(* [vl <= 2^256 - 6], as [ql <= 2^256 - 3], so that [vl + 5] is a pair *)
-assert (Bvl : (pv vl + 5 < 2 ^ 256)%Z).
+(* [vl <= 2^256 - 2^30 - 2], as [ql <= 2^256 - 2^29 - 1], so that [vl + 2^30 + 1] is a pair *)
+assert (Bvl : (pv vl + (4 * DyadicAtan.QUOT_ERR + 1) < 2 ^ 256)%Z).
 { assert (E1 : (pv vl * 1 <= pv vl * 2 ^ s)%Z) by (apply Z.mul_le_mono_nonneg_l; lia).
   assert (E2 : (pv vl * 2 ^ 256 <= pv ml * 2 ^ 256)%Z) by (apply Z.mul_le_mono_nonneg_r; lia).
-  assert (E3 : (pv ql * pv ql <= (2 ^ 256 - 3) * (2 ^ 256 - 3))%Z)
+  assert (E3 : (pv ql * pv ql <= (2 ^ 256 - 2 ^ 29 - 1) * (2 ^ 256 - 2 ^ 29 - 1))%Z)
     by (apply Z.mul_le_mono_nonneg; lia).
-  lia. }
-destruct (add_pair_correct vl (0%Z, 5%Z) Pvl (pair_ok_low 5 ltac:(lia))
+  unfold DyadicAtan.QUOT_ERR. lia. }
+destruct (add_pair_correct vl (0%Z, (4 * DyadicAtan.QUOT_ERR + 1)%Z) Pvl
+            (pair_ok_low (4 * DyadicAtan.QUOT_ERR + 1) ltac:(unfold DyadicAtan.QUOT_ERR; lia))
             ltac:(rewrite pv_low; exact Bvl)) as [Pvh Vvh].
 rewrite pv_low in Vvh.
-set (vh := DyadicAtan.add_pair vl (0%Z, 5%Z)) in *.
+set (vh := DyadicAtan.add_pair vl (0%Z, (4 * DyadicAtan.QUOT_ERR + 1)%Z)) in *.
 assert (OV : pair_ok DyadicAtan.WIDE_VMAX)
   by (unfold pair_ok, DyadicAtan.WIDE_VMAX; cbn [fst snd]; lia).
 rewrite (pair_lt_correct _ _ OV Pvh) in H.
@@ -625,15 +629,18 @@ assert (Hu0 : 0 <= u) by lra.
 assert (Hdl : (pv vl * 2 ^ (s + 256) <= pv ql * pv ql)%Z).
 { rewrite Z.pow_add_r, Z.mul_assoc by lia.
   apply Z.le_trans with (pv ml * 2 ^ 256)%Z; [apply Z.mul_le_mono_nonneg_r; lia | exact Dml]. }
-(* [ql^2 < (vl + 1) 2^(s + 256)], and [qh^2 - ql^2 = 4 ql + 4 <= 4 2^256] *)
+(* [ql^2 < (vl + 1) 2^(s + 256)], and [qh^2 <= (ql + 2^29)^2 = ql^2 + 2^30 (ql + 2^28)] *)
 assert (Huh : (pv qh * pv qh <= pv vh * 2 ^ (s + 256))%Z).
-{ rewrite Vvh, Eqh, Z.pow_add_r by lia.
+{ rewrite Vvh, Z.pow_add_r by lia. unfold DyadicAtan.QUOT_ERR.
+  assert (E0 : (pv qh * pv qh <= (pv ql + 2 ^ 29) * (pv ql + 2 ^ 29))%Z)
+    by (apply Z.mul_le_mono_nonneg; lia).
   assert (E1 : ((pv ml + 1) * 2 ^ 256 <= (pv vl + 1) * 2 ^ s * 2 ^ 256)%Z)
     by (apply Z.mul_le_mono_nonneg_r; lia).
   assert (E2 : (1 * 2 ^ 256 <= 2 ^ s * 2 ^ 256)%Z) by (apply Z.mul_le_mono_nonneg_r; lia).
-  replace ((pv ql + 2) * (pv ql + 2))%Z with (pv ql * pv ql + 4 * pv ql + 4)%Z by ring.
-  replace ((pv vl + 5) * (2 ^ s * 2 ^ 256))%Z
-    with ((pv vl + 1) * 2 ^ s * 2 ^ 256 + 4 * (2 ^ s * 2 ^ 256))%Z by ring.
+  replace ((pv ql + 2 ^ 29) * (pv ql + 2 ^ 29))%Z
+    with (pv ql * pv ql + 2 ^ 30 * (pv ql + 2 ^ 28))%Z in E0 by ring.
+  replace ((pv vl + (4 * 2 ^ 28 + 1)) * (2 ^ s * 2 ^ 256))%Z
+    with ((pv vl + 1) * 2 ^ s * 2 ^ 256 + 2 ^ 30 * (2 ^ s * 2 ^ 256))%Z by ring.
   lia. }
 assert (Hee : 0 <= bpow radix2 e * bpow radix2 e) by (apply Rmult_le_pos; apply bpow_ge_0).
 assert (Hb : bpow radix2 (-256) = bpow radix2 (s + 256) * (bpow radix2 e * bpow radix2 e)).

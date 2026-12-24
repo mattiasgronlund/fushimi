@@ -736,6 +736,8 @@ Definition printed := (
   @AccAtanAcos.acc_acos_dir_some,
   @AccAtanAcos.acc_acos_near_some,
   @AccAtan2Arith.mul_hi_correct,
+  @AccAtan2Arith.sqr_hi_correct,
+  @AccAtan2Arith.quot_mid_correct,
   @AccAtan2Arith.wide_quot_correct,
   @AccAtan2Arith.wide_dyadic_correct,
   @AccAtan2Poly.wide_q_high_correct,

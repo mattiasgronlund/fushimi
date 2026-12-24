@@ -5937,10 +5937,10 @@ Definition acc_acos_near (x : f64) : option (option f64) :=
     conventions above say, with [mul_wide] [Wide.mul_wide], [a.0] and
     [a.1] of a pair [fst a] and [snd a], and [x.overflowing_add(y)] of
     [u128]s the sum [mod 2 ^ 128] and whether [2 ^ 128 <= x + y].
-    [AccAtan2Arith.v] proves [mul_hi], [wide_quot] and [wide_dyadic],
-    [AccAtan2Poly.v] [wide_q_high], [wide_q] and [wide_small], and
-    [AccAtan2.v] [wide_angle], [acc_atan2] and the rounding, with
-    [_bounds], [_dir] and [_near].
+    [AccAtan2Arith.v] proves [mul_hi], [sqr_hi], [quot_mid], [wide_quot]
+    and [wide_dyadic], [AccAtan2Poly.v] [wide_q_high], [wide_q] and
+    [wide_small], and [AccAtan2.v] [wide_angle], [acc_atan2] and the
+    rounding, with [_bounds], [_dir] and [_near].
 
     [WIDE_C k] is [WIDE_C[k]], 2^255 / (2k + 1) rounded down, as the pair
     of its high and low 128 bits, for [k] in [0..=3], so that
@@ -5973,22 +5973,45 @@ Definition mul_hi (a b : Pair) (up : bool) : Pair :=
   let hi := add_pair hi (0, (if c1 then 1 else 0) + (if c2 then 1 else 0)) in
   add_pair hi (0, if up && (negb (w1 =? 0) || negb (snd ll =? 0)) then 1 else 0).
 
+(** [fn sqr_hi(a: Pair) -> Pair], where [hl.1 << 1], which drops the top
+    bit, is [Z.shiftl (snd hl) 1 mod 2 ^ 128], and [c] is the second
+    result of the [overflowing_add]. It is [mul_hi a a false], from three
+    products instead of four. [AccAtan2Arith.v] proves it
+    ([sqr_hi_correct]). *)
+Definition sqr_hi (a : Pair) : Pair :=
+  let hh := Wide.mul_wide (fst a) (fst a) in
+  let hl := Wide.mul_wide (fst a) (snd a) in
+  let ll := Wide.mul_wide (snd a) (snd a) in
+  let c := 2 ^ 128 <=? fst ll + Z.shiftl (snd hl) 1 mod 2 ^ 128 in
+  add_pair (add_pair hh (shr_pair hl 127 false)) (0, if c then 1 else 0).
+
+(** [const QUOT_ERR: u128 = 1 << 28] *)
+Definition QUOT_ERR : Z := 2 ^ 28.
+
+(** [fn quot_mid(a: u128, b: u128) -> Option<u128>], where the [q] that
+    [quot_loop(a, b, bf, q, 1)] starts from is that of [quot],
+    [x.abs_diff(y)] is [Z.abs (x - y)], [a >> 1] and [b >> 100] are
+    [Z.shiftr], and [return failed()] is [None]. [AccAtan2Arith.v] proves
+    it ([quot_mid_correct]). *)
+Definition quot_mid (a b : Z) : option Z :=
+  let bf := u128_f64 b in
+  let q := f64_u128 (mul (div (u128_f64 a) bf) (div two_128 DyadicExp.two)) in
+  let* q := quot_loop 1 a b bf q in
+  if Z.shiftr b 100 <=? Z.abs (fst (Wide.mul_wide q b) - Z.shiftr a 1) then None else Some q.
+
 (** [fn wide_quot(a: u128, b: u128) -> Option<(Pair, Pair)>], where the
-    pairs [(a >> 1, a << 127)], [(r.1 >> 1, r.1 << 127)] and [(q1 >> 1,
-    q1 << 127)] are [a 2^127], [r.1 2^127] and [q1 2^127], [r.0 != 0] is
-    [negb (fst r =? 0)], [q2l.checked_add(2)] is [checked_u 128 (q2l +
-    2)], and [return failed()] is [None]. [AccAtan2Arith.v] proves it
+    pairs [(a >> 1, a << 127)] and [(q1 >> 1, q1 << 127)] are [a 2^127]
+    and [q1 2^127], [r.0 != 0] is [negb (fst r =? 0)],
+    [q2.saturating_sub(QUOT_ERR)] is [Z.max 0 (q2 - QUOT_ERR)], and
+    [return failed()] is [None]. [AccAtan2Arith.v] proves it
     ([wide_quot_correct]). *)
 Definition wide_quot (a b : Z) : option (Pair * Pair) :=
   let* q1 := quot_dn a b in
   let r := sub_pair (Z.shiftr a 1, Z.shiftl a 127 mod 2 ^ 128) (Wide.mul_wide q1 b) in
   if negb (fst r =? 0) then None else
-  let* q2l := quot_dn (snd r) b in
-  let* q2h := checked_u 128 (q2l + 2) in
-  if pair_lt (Wide.mul_wide q2h b) (Z.shiftr (snd r) 1, Z.shiftl (snd r) 127 mod 2 ^ 128)
-  then None else
+  let* q2 := quot_mid (snd r) b in
   let q := (Z.shiftr q1 1, Z.shiftl q1 127 mod 2 ^ 128) in
-  Some (add_pair q (0, q2l), add_pair q (0, q2h)).
+  Some (add_pair q (0, Z.max 0 (q2 - QUOT_ERR)), add_pair (add_pair q (0, q2)) (0, QUOT_ERR)).
 
 (** [HIGH_C j] is [HIGH_C[j]], 2^131 / (2k + 1) rounded down for [k = j +
     4], for [j] in [0..=8], as a test of [src/dyadic/atan/tests.rs]
@@ -6044,13 +6067,13 @@ Definition wide_q (vl vh : Pair) : Pair * Pair :=
 (** [fn wide_small(ql: Pair, qh: Pair, e: i64) -> Option<(Pair, Pair)>],
     where [u32::try_from(-2 * e - 512).ok()] and [u32::try_from(-191 -
     e).ok()] are [checked_u 32], and [vh > WIDE_VMAX] is [pair_lt
-    WIDE_VMAX vh]. It takes [vh] from [vl], as [qh] is [ql + 2] where
-    [wide_quot] gives them. [AccAtan2Poly.v] proves it
+    WIDE_VMAX vh]. It takes [vh] from [vl], as [qh] is at most [ql + 2
+    QUOT_ERR] where [wide_quot] gives them. [AccAtan2Poly.v] proves it
     ([wide_small_correct]). *)
 Definition wide_small (ql qh : Pair) (e : Z) : option (Pair * Pair) :=
   let* s := checked_u 32 (-2 * e - 512) in
-  let vl := shr_pair (mul_hi ql ql false) s false in
-  let vh := add_pair vl (0, 5) in
+  let vl := shr_pair (sqr_hi ql) s false in
+  let vh := add_pair vl (0, 4 * QUOT_ERR + 1) in
   if pair_lt WIDE_VMAX vh then None else
   let '(sl, sh) := wide_q vl vh in
   let* s := checked_u 32 (-191 - e) in
