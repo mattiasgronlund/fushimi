@@ -20,8 +20,9 @@ const M64: u128 = u64::MAX as u128;
 // `term_bounds` and `acc_t_correct` in `rocq/theories/AccPowLn.v`, `acc_exp_correct` in
 // `rocq/theories/AccPowExp.v`, `mul_wide_pair` in `rocq/theories/AccAtanArith.v`,
 // `atan_small_correct` in `rocq/theories/AccAtanPoly.v`, `sqrt1m_correct` in
-// `rocq/theories/AccAtanFront.v` and `mul_hi_correct` and `wide_quot_correct` in
-// `rocq/theories/AccAtan2Arith.v`.
+// `rocq/theories/AccAtanFront.v`, `mul_hi_correct` and `wide_quot_correct` in
+// `rocq/theories/AccAtan2Arith.v` and `wide_q_high_correct` in
+// `rocq/theories/AccAtan2Poly.v`.
 #[inline(always)]
 pub(super) fn mul_wide(a: u128, b: u128) -> (u128, u128) {
     let (a0, a1, b0, b1) = (a & M64, a >> 64, b & M64, b >> 64);

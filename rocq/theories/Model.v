@@ -5880,17 +5880,18 @@ Definition acc_acos_near (x : f64) : option (option f64) :=
 (** The accurate stage of [atan2] in [src/dyadic/atan/acc_atan2.rs], which
     [fast_acc_atan2_dir] and [acc_ziv_atan2_near_with] below try after the
     fast path and before [ziv] and [ziv_near]: that of [acc.rs] above with
-    an exact quotient of 256 bits and a polynomial of 13 terms on pairs,
-    as the conventions above say, with [mul_wide] [Wide.mul_wide], [a.0]
-    and [a.1] of a pair [fst a] and [snd a], and [x.overflowing_add(y)]
-    of [u128]s the sum [mod 2 ^ 128] and whether [2 ^ 128 <= x + y].
+    an exact quotient of 256 bits and a polynomial of 13 terms, the 9
+    highest on [u128]s ([wide_q_high]) and the others on pairs, as the
+    conventions above say, with [mul_wide] [Wide.mul_wide], [a.0] and
+    [a.1] of a pair [fst a] and [snd a], and [x.overflowing_add(y)] of
+    [u128]s the sum [mod 2 ^ 128] and whether [2 ^ 128 <= x + y].
     [AccAtan2Arith.v] proves [mul_hi], [wide_quot] and [wide_dyadic],
-    [AccAtan2Poly.v] [wide_q] and [wide_small], and [AccAtan2.v]
-    [wide_angle], [acc_atan2] and the rounding, with [_bounds], [_dir] and
-    [_near].
+    [AccAtan2Poly.v] [wide_q_high], [wide_q] and [wide_small], and
+    [AccAtan2.v] [wide_angle], [acc_atan2] and the rounding, with
+    [_bounds], [_dir] and [_near].
 
     [WIDE_C k] is [WIDE_C[k]], 2^255 / (2k + 1) rounded down, as the pair
-    of its high and low 128 bits, for [k] in [0..=12], so that
+    of its high and low 128 bits, for [k] in [0..=3], so that
     [WIDE_C[0]] is [(2^127, 0)]: the [const] block computes it by a long
     division of 2^127 2^128 by [d], 2^127 / d and then two digits of 64
     bits from the remainder, as a test of [src/dyadic/atan/tests.rs]
@@ -5921,23 +5922,55 @@ Definition mul_hi (a b : Pair) (up : bool) : Pair :=
   add_pair hi (0, if up && (negb (w1 =? 0) || negb (snd ll =? 0)) then 1 else 0).
 
 (** [fn wide_quot(a: u128, b: u128) -> Option<(Pair, Pair)>], where the
-    pairs [(a >> 1, a << 127)] and [(q1 >> 1, q1 << 127)] are [a 2^127]
-    and [q1 2^127], [r.0 != 0] is [negb (fst r =? 0)], and [return
-    failed()] is [None]. [AccAtan2Arith.v] proves it
+    pairs [(a >> 1, a << 127)], [(r.1 >> 1, r.1 << 127)] and [(q1 >> 1,
+    q1 << 127)] are [a 2^127], [r.1 2^127] and [q1 2^127], [r.0 != 0] is
+    [negb (fst r =? 0)], [q2l.checked_add(2)] is [checked_u 128 (q2l +
+    2)], and [return failed()] is [None]. [AccAtan2Arith.v] proves it
     ([wide_quot_correct]). *)
 Definition wide_quot (a b : Z) : option (Pair * Pair) :=
   let* q1 := quot_dn a b in
   let r := sub_pair (Z.shiftr a 1, Z.shiftl a 127 mod 2 ^ 128) (Wide.mul_wide q1 b) in
   if negb (fst r =? 0) then None else
   let* q2l := quot_dn (snd r) b in
-  let* q2h := quot_up (snd r) b in
+  let* q2h := checked_u 128 (q2l + 2) in
+  if pair_lt (Wide.mul_wide q2h b) (Z.shiftr (snd r) 1, Z.shiftl (snd r) 127 mod 2 ^ 128)
+  then None else
   let q := (Z.shiftr q1 1, Z.shiftl q1 127 mod 2 ^ 128) in
   Some (add_pair q (0, q2l), add_pair q (0, q2h)).
 
-(** The loop [for &c in WIDE_C[..12].iter().rev() { (sl, sh) =
-    (sub_pair(c, mul_hi(vh, sh, true)), sub_pair(add_pair(c, (0, 1)),
-    mul_hi(vl, sl, false))); }] of [wide_q], run [n] times from
-    [WIDE_C[n - 1]] down. [AccAtan2Poly.v] bounds it ([wide_q_correct]). *)
+(** [HIGH_C j] is [HIGH_C[j]], 2^131 / (2k + 1) rounded down for [k = j +
+    4], for [j] in [0..=8], as a test of [src/dyadic/atan/tests.rs]
+    ([high_c_exact]) checks: the [const] block computes it with [d = 2j +
+    9] as [(((1 << 127) / d) << 4) | ((((1 << 127) % d) << 4) / d)], whose
+    second part is below 16, so that the two share no bit. *)
+Definition HIGH_C (j : nat) : Z := 2 ^ 131 / (2 * Z.of_nat j + 9).
+
+(** The loop [for &c in HIGH_C[..8].iter().rev() { (sl, sh) = (c -
+    mul_wide(vh, sh).0 - 1, c + 1 - mul_wide(vl, sl).0); }] of
+    [wide_q_high], run [n] times from [HIGH_C[n - 1]] down.
+    [AccAtan2Poly.v] proves that it does not overflow and bounds it
+    ([wide_q_high_correct]). *)
+Fixpoint wide_q_high_loop (n : nat) (vl vh sl sh : Z) : Z * Z :=
+  match n with
+  | O => (sl, sh)
+  | S j =>
+      let c := HIGH_C j in
+      wide_q_high_loop j vl vh (c - fst (Wide.mul_wide vh sh) - 1)
+        (c + 1 - fst (Wide.mul_wide vl sl))
+  end.
+
+(** [fn wide_q_high(vl: u128, vh: u128) -> (Pair, Pair)]: the loop from
+    [(HIGH_C[8], HIGH_C[8] + 1)], then each bound [s] at 2^-131 as the
+    pair [(s >> 4, s << 124)], which is [s 2^124], at 2^-255.
+    [AccAtan2Poly.v] proves it ([wide_q_high_correct]). *)
+Definition wide_q_high (vl vh : Z) : Pair * Pair :=
+  let '(sl, sh) := wide_q_high_loop 8 vl vh (HIGH_C 8) (HIGH_C 8 + 1) in
+  ((Z.shiftr sl 4, Z.shiftl sl 124 mod 2 ^ 128), (Z.shiftr sh 4, Z.shiftl sh 124 mod 2 ^ 128)).
+
+(** The loop [for &c in WIDE_C.iter().rev() { (sl, sh) = (sub_pair(c,
+    mul_hi(vh, sh, true)), sub_pair(add_pair(c, (0, 1)), mul_hi(vl, sl,
+    false))); }] of [wide_q], run [n] times from [WIDE_C[n - 1]] down.
+    [AccAtan2Poly.v] bounds it ([wide_q_correct]). *)
 Fixpoint wide_q_loop (n : nat) (vl vh sl sh : Pair) : Pair * Pair :=
   match n with
   | O => (sl, sh)
@@ -5948,21 +5981,24 @@ Fixpoint wide_q_loop (n : nat) (vl vh sl sh : Pair) : Pair * Pair :=
   end.
 
 (** [fn wide_q(vl: Pair, vh: Pair) -> (Pair, Pair)]: the loop from
-    [(WIDE_C[12], add_pair(WIDE_C[12], (0, 1)))], then the remainder
-    [sub_pair(sl, (0, 1 << 69))]. [AccAtan2Poly.v] bounds it
+    [wide_q_high(vl.0, vh.0 + 1)], over the 4 entries of [WIDE_C], then
+    the remainder [sub_pair(sl, (0, 1 << 69))]. [AccAtan2Poly.v] bounds it
     ([wide_q_atan]). *)
 Definition wide_q (vl vh : Pair) : Pair * Pair :=
-  let '(sl, sh) := wide_q_loop 12 vl vh (WIDE_C 12) (add_pair (WIDE_C 12) (0, 1)) in
+  let '(hl, hh) := wide_q_high (fst vl) (fst vh + 1) in
+  let '(sl, sh) := wide_q_loop 4 vl vh hl hh in
   (sub_pair sl (0, 2 ^ 69), sh).
 
 (** [fn wide_small(ql: Pair, qh: Pair, e: i64) -> Option<(Pair, Pair)>],
     where [u32::try_from(-2 * e - 512).ok()] and [u32::try_from(-191 -
     e).ok()] are [checked_u 32], and [vh > WIDE_VMAX] is [pair_lt
-    WIDE_VMAX vh]. [AccAtan2Poly.v] proves it ([wide_small_correct]). *)
+    WIDE_VMAX vh]. It takes [vh] from [vl], as [qh] is [ql + 2] where
+    [wide_quot] gives them. [AccAtan2Poly.v] proves it
+    ([wide_small_correct]). *)
 Definition wide_small (ql qh : Pair) (e : Z) : option (Pair * Pair) :=
   let* s := checked_u 32 (-2 * e - 512) in
   let vl := shr_pair (mul_hi ql ql false) s false in
-  let vh := shr_pair (mul_hi qh qh true) s true in
+  let vh := add_pair vl (0, 5) in
   if pair_lt WIDE_VMAX vh then None else
   let '(sl, sh) := wide_q vl vh in
   let* s := checked_u 32 (-191 - e) in

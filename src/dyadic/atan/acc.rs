@@ -72,8 +72,8 @@
 // and acos. These files build on `rocq/theories/AccPowArith.v` for the operations of
 // `src/dyadic/wide.rs`.
 // The accurate stage of atan2 (`src/dyadic/atan/acc_atan2.rs`) takes from this file `split`,
-// `acc_turn`, `quot_dn`, `quot_up`, `bit_len`, `scaled`, `to_bounds`, the operations on pairs
-// `add_pair`, `sub_pair`, `shl_pair` and `shr_pair`, and the table `ACC_ATAN`.
+// `acc_turn`, `quot_dn`, `bit_len`, `scaled`, `to_bounds`, the operations on pairs `add_pair`,
+// `sub_pair`, `shl_pair` and `shr_pair`, and the table `ACC_ATAN`.
 // `rocq/theories/AccAtan2Arith.v`, `rocq/theories/AccAtan2Poly.v` and
 // `rocq/theories/AccAtan2.v` prove that stage (the header of `acc_atan2.rs` says which file
 // proves what) from the proofs above of what it takes, and the comment on each of those
@@ -125,8 +125,9 @@ const TINY_ACOS: f64 = 1.0 / 18_889_465_931_478_580_854_784.0;
 // a + b, for pairs whose sum is below 2^256. `rocq/theories/Model.v` transcribes it
 // (`DyadicAtan.add_pair`) for the proofs of `rocq/theories/AccAtanArith.v`, and of
 // `mul_hi_correct` and `wide_quot_correct` in `rocq/theories/AccAtan2Arith.v` (through its
-// `Local` lemma `add_low`), `wide_q_step`, `wide_q_correct` and `wide_q_atan` in
-// `rocq/theories/AccAtan2Poly.v` and `wide_angle_correct` in `rocq/theories/AccAtan2.v`.
+// `Local` lemma `add_low`), `wide_q_step`, `wide_q_correct`, `wide_q_atan` and
+// `wide_small_correct` in `rocq/theories/AccAtan2Poly.v` and `wide_angle_correct` in
+// `rocq/theories/AccAtan2.v`.
 #[inline(always)]
 pub(super) fn add_pair(a: Pair, b: Pair) -> Pair {
     let (lo, carry) = a.1.overflowing_add(b.1);
@@ -301,8 +302,7 @@ pub(super) fn quot_dn(a: u128, b: u128) -> Option<u128> {
 
 // A q with q b >= a 2^127, that of `quot` or one more, checked exactly, and `None` where neither
 // passes the check or q + 1 overflows. `rocq/theories/Model.v` transcribes it
-// (`DyadicAtan.quot_up`) for the proofs of `quot_up_correct` in `rocq/theories/AccAtanArith.v`
-// and `wide_quot_correct` in `rocq/theories/AccAtan2Arith.v`.
+// (`DyadicAtan.quot_up`) for the proof of `quot_up_correct` in `rocq/theories/AccAtanArith.v`.
 #[inline(always)]
 pub(super) fn quot_up(a: u128, b: u128) -> Option<u128> {
     let x = (a >> 1, a << 127);

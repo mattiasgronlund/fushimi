@@ -169,7 +169,7 @@ subst ah' bh'.
 (* A = al' 2^ea' and B = bl' 2^eb' exactly *)
 assert (HAe : A = IZR al' * bpow radix2 ea') by lra.
 assert (HBe : B = IZR bl' * bpow radix2 eb') by lra.
-destruct (wide_quot_correct al' bl' ql qh Ha1 Hb1 Q) as (Pql & Pqh & C1 & C2).
+destruct (wide_quot_correct al' bl' ql qh Ha1 Hb1 Q) as (Pql & Pqh & [C1 C2] & Eqh).
 apply IZR_le in C1. apply IZR_le in C2.
 rewrite !mult_IZR, pow2_R in C1, C2 by lia.
 assert (W : bpow radix2 254 * bpow radix2 (ea' - 254) = bpow radix2 ea').
@@ -194,7 +194,7 @@ assert (Hu : IZR (pv ql) * bpow radix2 (ea' - eb' - 254) <= A / B <=
     apply Rle_trans with (IZR al' * bpow radix2 254 * bpow radix2 (ea' - 254)).
     { rewrite Rmult_assoc, W. lra. }
     apply Rmult_le_compat_r; lra. }
-exact (wide_small_correct ql qh (ea' - eb' - 254) xl xh (A / B) Pql Pqh Hu S).
+exact (wide_small_correct ql qh (ea' - eb' - 254) xl xh (A / B) Pql Pqh Eqh Hu S).
 Qed.
 
 (** ** [wide_angle] *)

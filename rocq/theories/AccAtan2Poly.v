@@ -1,29 +1,38 @@
 (** The polynomial of the accurate stage of atan2 ([DyadicAtan.wide_q] of
-    [src/dyadic/atan/acc_atan2.rs] and its Horner loop
-    [DyadicAtan.wide_q_loop]), and the small case [DyadicAtan.wide_small]
-    that runs it, as [AccAtanPoly.v] for the stage of atan with pairs in
-    place of [u128]s.
+    [src/dyadic/atan/acc_atan2.rs], with its Horner loops
+    [DyadicAtan.wide_q_high_loop] on [u128]s and [DyadicAtan.wide_q_loop]
+    on pairs), and the small case [DyadicAtan.wide_small] that runs it, as
+    [AccAtanPoly.v] for the stage of atan.
     For [u >= 0] with [v = u^2] in [[vl, vh]] at 2^-256 and [vh <= 2^242 +
-    2^223] ([WIDE_VMAX]), so that [v <= 2^-14 (1 + 2^-19)], the 12 steps of
-    the loop from [WIDE_C 12] and [WIDE_C 12 + 1] bound [S_12(v) = Σ_{k <=
-    12} (-v)^k / (2k + 1)], in Horner's form [at_horner 12 v (1 / 25)], at
-    2^-255: each step takes [1 / (2k + 1)] rounded down from [WIDE_C k]
-    ([wide_c_bounds]) and [v t] rounded up for the lower bound and down for
-    the upper ([AccAtan2Arith.mul_hi_correct]), and every bound stays in
-    [[2^250, 2^255 + 1]] ([S_ok]), so that no pair operation of the loop
-    overflows. With 13 terms, the remainder of the series
+    2^223] ([WIDE_VMAX]), so that [v <= 2^-14 (1 + 2^-19)], 8 steps in
+    [u128]s and 4 in pairs bound [S_12(v) = Σ_{k <= 12} (-v)^k / (2k + 1)],
+    in Horner's form [at_horner 12 v (1 / 25)], at 2^-255.
+    The first 8, for k from 11 down to 4, bound the inner sum [at_high 8 v
+    (1 / 25)] at 2^-131 from [HIGH_C 8] and [HIGH_C 8 + 1]
+    ([wide_q_high_correct]), with [v] between the high halves of [vl] and
+    of [vh], plus 1, at 2^-128, so that [v t] at 2^-131 is the high half of
+    one [mul_wide], as it is for the upper bound and plus 1 for the lower
+    ([AccAtanArith.mul_wide_pair]). Every bound stays in [[2^126, 2^128 -
+    2^124 + 1]] ([H_ok]), so that no [u128] overflows, and becomes a pair
+    at 2^-255 exactly. The last 4, for k from 3 down to 0, go on from there
+    ([at_horner_high]): each step takes [1 / (2k + 1)] rounded down from
+    [WIDE_C k] ([wide_c_bounds]) and [v t] rounded up for the lower bound
+    and down for the upper ([AccAtan2Arith.mul_hi_correct]), and every
+    bound stays in [[2^250, 2^255 + 1]] ([S_ok]), so that no pair operation
+    of the loop overflows. With 13 terms, the remainder of the series
     ([AtanSeries.atan_tail_bounds]) is [T u^27] with [T] in [[0, 1/27]], at
     most [2^-186 u] = [2^69 u] at 2^-255, so that [atan u] lies in [[sl -
     2^69, sh] u] at 2^-255 ([wide_q_correct]), and so in [[sl, sh] u] for
     the [(sl, sh)] of [wide_q], which takes the 2^69 off ([wide_q_atan]).
-    For [u] in [[ql, qh] 2^e], [wide_small ql qh e] bounds [atan u] by the
-    pairs [lo] and [hi] at 2^-190, with [hi <= 2^183 + 2^165]
-    ([wide_small_correct]): [vl] and [vh] bound [u^2] at 2^-256, as [(ql
-    2^e)^2] is [ql^2 / 2^256] at 2^-256 shifted right by [-2e - 512]
-    ([mul_hi] and [AccAtanPoly.shr_pair_dn], [shr_pair_up]); [vh <=
-    WIDE_VMAX] is checked; [wide_q_atan] then puts [atan u] in [[ql sl, qh
-    sh]] at 2^(e - 255), and [shr_pair] by [-191 - e >= 0] of the products
-    over 2^256 takes that to 2^-190. With s' = -191 - e, (hi - 1) 2^(s' +
+    For [u] in [[ql, qh] 2^e] with [qh = ql + 2], [wide_small ql qh e]
+    bounds [atan u] by the pairs [lo] and [hi] at 2^-190, with [hi <= 2^183
+    + 2^165] ([wide_small_correct]): [vl] and [vh = vl + 5] bound [u^2] at
+    2^-256, as [(ql 2^e)^2] is [ql^2 / 2^256] at 2^-256 shifted right by
+    [-2e - 512] ([mul_hi] and [AccAtanPoly.shr_pair_dn]), so that [ql^2 <
+    (vl + 1) 2^(-2e - 256)], and [qh^2 - ql^2 = 4 ql + 4 <= 4 2^256]; [vh
+    <= WIDE_VMAX] is checked; [wide_q_atan] then puts [atan u] in [[ql sl,
+    qh sh]] at 2^(e - 255), and [shr_pair] by [-191 - e >= 0] of the
+    products over 2^256 takes that to 2^-190. With s' = -191 - e, (hi - 1) 2^(s' +
     256) < qh sh and qh^2 <= vh 2^(256 - 2e - 512), so (hi - 1)^2 2^386 <
     vh sh^2 <= (2^242 + 2^223) (2^255 + 1)^2, below (2^183 + 2^164)^2
     2^386. [Assumptions.v] prints the lemmas of this file that
@@ -82,7 +91,7 @@ Qed.
 
 (** ** The coefficients *)
 
-(** The range of every bound of the loop *)
+(** The range of every bound of the loop on pairs, at 2^-255 *)
 Definition S_ok (s : Z) : Prop := (2 ^ 250 <= s <= 2 ^ 255 + 1)%Z.
 
 (** [WIDE_C k] is the pair of 2^255 / (2k + 1) rounded down. *)
@@ -166,7 +175,7 @@ split; [lia |]. split; [lia |].
 rewrite <- (pow2_R 256) by lia. rewrite <- !mult_IZR. split; apply IZR_le; lia.
 Qed.
 
-(** ** The loop *)
+(** ** The loop on pairs *)
 
 (** One step of the loop: [t] between [sl] and [sh] at 2^-255 and [v]
     between [vl] and [vh] at 2^-256 give [1 / (2k + 1) - v t] between the
@@ -256,6 +265,198 @@ induction n as [| k IH]; intros vl vh sl sh v t Hn Pvl Pvh Hvh Hv Psl Psh Hsl Hs
   exact (IH vl vh _ _ v _ ltac:(lia) Pvl Pvh Hvh Hv Pl Ph Hl Hh Hq).
 Qed.
 
+(** ** The first 8 steps, on [u128]s *)
+
+(** Horner's scheme from [t] down to k = 4: [at_high 8 v (1 / 25)] is
+    [Σ_{4 <= k <= 12} (-v)^(k - 4) / (2k + 1)]. *)
+Fixpoint at_high (n : nat) (v t : R) : R :=
+  match n with
+  | O => t
+  | S j => at_high j v (1 / IZR (2 * Z.of_nat j + 9) - v * t)
+  end.
+
+(** [at_high] is all but the last 4 steps of [at_horner]. *)
+Lemma at_horner_high :
+  forall n v t, at_horner (n + 4) v t = at_horner 4 v (at_high n v t).
+Proof.
+induction n as [| j IH]; intros v t; [reflexivity |].
+cbn [Nat.add at_high]. rewrite <- IH.
+change (at_horner (S (j + 4)) v t)
+  with (at_horner (j + 4) v (1 / IZR (2 * Z.of_nat (j + 4) + 1) - v * t)).
+replace (2 * Z.of_nat (j + 4) + 1)%Z with (2 * Z.of_nat j + 9)%Z by lia. reflexivity.
+Qed.
+
+(** The range of every bound of the loop on [u128]s, at 2^-131 *)
+Definition H_ok (s : Z) : Prop := (2 ^ 126 <= s <= 2 ^ 128 - 2 ^ 124 + 1)%Z.
+
+(** [HIGH_C j] is [1 / (2j + 9)] rounded down at 2^-131. *)
+Lemma high_c_bounds :
+  forall j, IZR (DyadicAtan.HIGH_C j) * bpow radix2 (-131) <= 1 / IZR (2 * Z.of_nat j + 9) <=
+    IZR (DyadicAtan.HIGH_C j + 1) * bpow radix2 (-131).
+Proof.
+intros j. unfold DyadicAtan.HIGH_C.
+set (d := (2 * Z.of_nat j + 9)%Z).
+assert (Hd : (0 < d)%Z) by lia.
+pose proof (Z.mul_div_le (2 ^ 131) d Hd) as H1.
+pose proof (Z.mul_succ_div_gt (2 ^ 131) d Hd) as H2. unfold Z.succ in H2.
+apply IZR_le in H1. apply IZR_lt in H2. rewrite mult_IZR, pow2_R in H1, H2 by lia.
+set (c := (2 ^ 131 / d)%Z) in *.
+assert (HB : 0 < bpow radix2 131) by apply bpow_gt_0.
+assert (HD0 : 0 < IZR d) by (apply IZR_lt; exact Hd).
+change (bpow radix2 (-131)) with (/ bpow radix2 131).
+split.
+- apply Rmult_le_reg_r with (IZR d * bpow radix2 131); [apply Rmult_lt_0_compat; lra |].
+  replace (IZR c * / bpow radix2 131 * (IZR d * bpow radix2 131)) with (IZR d * IZR c)
+    by (field; lra).
+  replace (1 / IZR d * (IZR d * bpow radix2 131)) with (bpow radix2 131) by (field; lra). lra.
+- apply Rmult_le_reg_r with (IZR d * bpow radix2 131); [apply Rmult_lt_0_compat; lra |].
+  replace (IZR (c + 1) * / bpow radix2 131 * (IZR d * bpow radix2 131)) with (IZR d * IZR (c + 1))
+    by (field; lra).
+  replace (1 / IZR d * (IZR d * bpow radix2 131)) with (bpow radix2 131) by (field; lra). lra.
+Qed.
+
+Lemma high_c_range :
+  forall j, (j <= 8)%nat -> (2 ^ 126 + 2 ^ 124 <= DyadicAtan.HIGH_C j <= 2 ^ 128 - 2 ^ 124)%Z.
+Proof.
+intros j Hj.
+do 9 (destruct j as [| j]; [split; apply Z.leb_le; vm_compute; reflexivity |]).
+lia.
+Qed.
+
+(** The high half of [mul_wide a b], for a [b] of [H_ok]: [a b / 2^128]
+    rounded down, which is at most [a]. *)
+Local Lemma mul_high :
+  forall a b, (0 <= a <= 2 ^ 114 + 2 ^ 95 + 1)%Z -> H_ok b ->
+  (0 <= fst (Wide.mul_wide a b) <= a)%Z /\
+  IZR (fst (Wide.mul_wide a b)) * bpow radix2 128 <= IZR a * IZR b <=
+    IZR (fst (Wide.mul_wide a b) + 1) * bpow radix2 128.
+Proof.
+intros a b Ha Hb. unfold H_ok in Hb.
+assert (Ra : (0 <= a < 2 ^ 128)%Z) by lia. assert (Rb : (0 <= b < 2 ^ 128)%Z) by lia.
+destruct (mul_wide_pair a b Ra Rb) as [[Hh Hl] V]. unfold pv in V.
+set (h := fst (Wide.mul_wide a b)) in *. set (l := snd (Wide.mul_wide a b)) in *.
+clearbody h l.
+assert (Hab : (a * b <= a * 2 ^ 128)%Z) by (apply Z.mul_le_mono_nonneg_l; lia).
+split; [lia |].
+rewrite <- (pow2_R 128) by lia. rewrite <- !mult_IZR. split; apply IZR_le; lia.
+Qed.
+
+(** One step of the loop: [t] between [sl] and [sh] at 2^-131 and [v]
+    between [vl] and [vh] at 2^-128 give [1 / (2j + 9) - v t] between the
+    new bounds. *)
+Lemma wide_q_high_step :
+  forall j vl vh sl sh v t, (j <= 8)%nat -> (0 <= vl)%Z -> (vh <= 2 ^ 114 + 2 ^ 95 + 1)%Z ->
+  IZR vl * bpow radix2 (-128) <= v <= IZR vh * bpow radix2 (-128) ->
+  H_ok sl -> H_ok sh -> IZR sl * bpow radix2 (-131) <= t <= IZR sh * bpow radix2 (-131) ->
+  let c := DyadicAtan.HIGH_C j in
+  let l := (c - fst (Wide.mul_wide vh sh) - 1)%Z in
+  let h := (c + 1 - fst (Wide.mul_wide vl sl))%Z in
+  H_ok l /\ H_ok h /\
+  IZR l * bpow radix2 (-131) <= 1 / IZR (2 * Z.of_nat j + 9) - v * t <= IZR h * bpow radix2 (-131).
+Proof.
+intros j vl vh sl sh v t Hj Hvl Hvh [Hv1 Hv2] Hsl Hsh [Ht1 Ht2]. cbv zeta.
+assert (HV : 0 < bpow radix2 (-128)) by apply bpow_gt_0.
+assert (Hvlh : (vl <= vh)%Z).
+{ apply le_IZR. apply Rmult_le_reg_r with (bpow radix2 (-128)); [exact HV | lra]. }
+pose proof (high_c_range j Hj) as Hc.
+pose proof (high_c_bounds j) as HcR. rewrite plus_IZR in HcR.
+destruct (mul_high vl sl ltac:(lia) Hsl) as (Hdl & HRl & _).
+destruct (mul_high vh sh ltac:(lia) Hsh) as (Hdh & _ & HRh).
+set (c := DyadicAtan.HIGH_C j) in *.
+set (dl := fst (Wide.mul_wide vl sl)) in *. set (dh := fst (Wide.mul_wide vh sh)) in *.
+unfold H_ok in Hsl, Hsh.
+assert (HK : (2 ^ 126 + (2 ^ 114 + 2 ^ 95 + 1) + 1 <= 2 ^ 126 + 2 ^ 124)%Z)
+  by (apply Z.leb_le; vm_compute; reflexivity).
+split; [unfold H_ok; lia |]. split; [unfold H_ok; lia |].
+(* [v t] is between [vl sl] and [vh sh] at 2^-259, so between [dl] and
+   [dh + 1] at 2^-131. *)
+set (B := bpow radix2 (-131)) in *.
+set (V := bpow radix2 (-128)) in *.
+assert (HE : bpow radix2 128 * (V * B) = B) by (unfold V, B; rewrite <- !bpow_plus; reflexivity).
+assert (HB : 0 < B) by apply bpow_gt_0.
+assert (HVB : 0 <= V * B) by (apply Rmult_le_pos; lra).
+assert (Hvl0 : 0 <= IZR vl * V) by (apply Rmult_le_pos; [apply IZR_le; lia | lra]).
+assert (Hsl0 : 0 <= IZR sl * B) by (apply Rmult_le_pos; [apply IZR_le; lia | lra]).
+assert (Hlo : IZR dl * B <= v * t).
+{ assert (H2 : IZR vl * V * (IZR sl * B) <= v * t) by (apply Rmult_le_compat; lra).
+  assert (H3 : IZR dl * bpow radix2 128 * (V * B) <= IZR vl * IZR sl * (V * B))
+    by (apply Rmult_le_compat_r; lra).
+  rewrite Rmult_assoc, HE in H3.
+  replace (IZR vl * V * (IZR sl * B)) with (IZR vl * IZR sl * (V * B)) in H2 by ring.
+  lra. }
+assert (Hhi : v * t <= IZR (dh + 1) * B).
+{ assert (H2 : v * t <= IZR vh * V * (IZR sh * B)) by (apply Rmult_le_compat; lra).
+  assert (H3 : IZR vh * IZR sh * (V * B) <= IZR (dh + 1) * bpow radix2 128 * (V * B))
+    by (apply Rmult_le_compat_r; lra).
+  rewrite (Rmult_assoc (IZR (dh + 1))), HE in H3.
+  replace (IZR vh * V * (IZR sh * B)) with (IZR vh * IZR sh * (V * B)) in H2 by ring.
+  lra. }
+rewrite plus_IZR in Hhi. rewrite !minus_IZR, plus_IZR. lra.
+Qed.
+
+Lemma wide_q_high_inv :
+  forall n vl vh sl sh v t, (n <= 9)%nat -> (0 <= vl)%Z -> (vh <= 2 ^ 114 + 2 ^ 95 + 1)%Z ->
+  IZR vl * bpow radix2 (-128) <= v <= IZR vh * bpow radix2 (-128) ->
+  H_ok sl -> H_ok sh -> IZR sl * bpow radix2 (-131) <= t <= IZR sh * bpow radix2 (-131) ->
+  let '(l, h) := DyadicAtan.wide_q_high_loop n vl vh sl sh in
+  H_ok l /\ H_ok h /\
+  IZR l * bpow radix2 (-131) <= at_high n v t <= IZR h * bpow radix2 (-131).
+Proof.
+induction n as [| j IH]; intros vl vh sl sh v t Hn Hvl Hvh Hv Hsl Hsh Ht.
+- cbn [DyadicAtan.wide_q_high_loop at_high]. auto.
+- cbn [DyadicAtan.wide_q_high_loop at_high].
+  pose proof (wide_q_high_step j vl vh sl sh v t ltac:(lia) Hvl Hvh Hv Hsl Hsh Ht) as H.
+  cbv zeta in H. destruct H as (Hl & Hh & Hq).
+  exact (IH vl vh _ _ v _ ltac:(lia) Hvl Hvh Hv Hl Hh Hq).
+Qed.
+
+(** The pair [(s >> 4, s << 124)] is [s 2^124], so [s] at 2^-131 is that
+    pair at 2^-255. *)
+Local Lemma high_pair :
+  forall s, H_ok s ->
+  let p := (Z.shiftr s 4, (Z.shiftl s 124 mod 2 ^ 128)%Z) in
+  pair_ok p /\ S_ok (pv p) /\ IZR (pv p) * bpow radix2 (-255) = IZR s * bpow radix2 (-131).
+Proof.
+intros s Hs p. unfold H_ok in Hs.
+assert (F : pair_ok p /\ pv p = (s * 2 ^ 124)%Z).
+{ unfold p, pair_ok, pv. cbn [fst snd].
+  rewrite Z.shiftr_div_pow2, Z.shiftl_mul_pow2 by lia.
+  assert (M : (s * 2 ^ 124 mod 2 ^ 128 = s mod 2 ^ 4 * 2 ^ 124)%Z).
+  { replace (2 ^ 128)%Z with (2 ^ 4 * 2 ^ 124)%Z by reflexivity. apply Z.mul_mod_distr_r; lia. }
+  rewrite M.
+  pose proof (Z.div_mod s (2 ^ 4) ltac:(lia)) as E.
+  pose proof (Z.mod_pos_bound s (2 ^ 4) ltac:(lia)) as R.
+  set (q := (s / 2 ^ 4)%Z) in *. set (r := (s mod 2 ^ 4)%Z) in *. clearbody q r.
+  repeat split; lia. }
+destruct F as [P V]. split; [exact P |]. rewrite V. split; [unfold S_ok; lia |].
+rewrite mult_IZR, pow2_R, Rmult_assoc, <- bpow_plus by lia. reflexivity.
+Qed.
+
+(** The 8 steps from [HIGH_C 8] and [HIGH_C 8 + 1] on [u128]s, for [v] in
+    [[vl, vh]] at 2^-128, give pairs in [S_ok] that bound the part of
+    [S_12(v)] from k = 4 up, divided by [v^4], at 2^-255. *)
+Lemma wide_q_high_correct :
+  forall vl vh v, (0 <= vl)%Z -> (vh <= 2 ^ 114 + 2 ^ 95 + 1)%Z ->
+  IZR vl * bpow radix2 (-128) <= v <= IZR vh * bpow radix2 (-128) ->
+  let '(l, h) := DyadicAtan.wide_q_high vl vh in
+  pair_ok l /\ pair_ok h /\ S_ok (pv l) /\ S_ok (pv h) /\
+  IZR (pv l) * bpow radix2 (-255) <= at_high 8 v (1 / 25) <= IZR (pv h) * bpow radix2 (-255).
+Proof.
+intros vl vh v Hvl Hvh Hv. unfold DyadicAtan.wide_q_high.
+pose proof (high_c_range 8 ltac:(lia)) as Hc.
+pose proof (high_c_bounds 8) as HcR.
+change (2 * Z.of_nat 8 + 9)%Z with 25%Z in HcR.
+assert (H8l : H_ok (DyadicAtan.HIGH_C 8)) by (unfold H_ok; lia).
+assert (H8h : H_ok (DyadicAtan.HIGH_C 8 + 1)) by (unfold H_ok; lia).
+pose proof (wide_q_high_inv 8 vl vh _ _ v (1 / 25) ltac:(lia) Hvl Hvh Hv H8l H8h HcR) as HI.
+destruct (DyadicAtan.wide_q_high_loop 8 vl vh (DyadicAtan.HIGH_C 8) (DyadicAtan.HIGH_C 8 + 1))
+  as (sl, sh).
+destruct HI as (Hl & Hh & Hq).
+destruct (high_pair sl Hl) as (Pl & Sl & El). destruct (high_pair sh Hh) as (Ph & Sh & Eh).
+split; [exact Pl |]. split; [exact Ph |]. split; [exact Sl |]. split; [exact Sh |].
+rewrite El, Eh. exact Hq.
+Qed.
+
 (** ** The remainder *)
 
 (** [v^13 / 27 <= 2^-186] for [0 <= v <= (2^242 + 2^223) 2^-256]. *)
@@ -276,15 +477,14 @@ Qed.
 
 (** ** The loop of [wide_q] *)
 
-(** The 12 steps from [WIDE_C 12] bound [S_12(v)] at 2^-255, each bound
-    staying in [S_ok], and with the remainder, [atan u] for [u >= 0] and
-    [u^2 = v] is in [[sl - 2^69, sh] u] at 2^-255. *)
+(** The 8 steps of [wide_q_high] and the 4 on pairs bound [S_12(v)] at
+    2^-255, each pair staying in [S_ok], and with the remainder, [atan u]
+    for [u >= 0] and [u^2 = v] is in [[sl - 2^69, sh] u] at 2^-255. *)
 Lemma wide_q_correct :
   forall vl vh v, pair_ok vl -> pair_ok vh -> (pv vh <= 2 ^ 242 + 2 ^ 223)%Z ->
   IZR (pv vl) * bpow radix2 (-256) <= v <= IZR (pv vh) * bpow radix2 (-256) ->
-  let '(sl, sh) :=
-    DyadicAtan.wide_q_loop 12 vl vh (DyadicAtan.WIDE_C 12)
-      (DyadicAtan.add_pair (DyadicAtan.WIDE_C 12) (0%Z, 1%Z)) in
+  let '(hl, hh) := DyadicAtan.wide_q_high (fst vl) (fst vh + 1) in
+  let '(sl, sh) := DyadicAtan.wide_q_loop 4 vl vh hl hh in
   pair_ok sl /\ pair_ok sh /\
   (2 ^ 250 <= pv sl <= 2 ^ 255 + 1)%Z /\ (2 ^ 250 <= pv sh <= 2 ^ 255 + 1)%Z /\
   IZR (pv sl) * bpow radix2 (-255) <= at_horner 12 v (1 / 25) <=
@@ -294,20 +494,21 @@ Lemma wide_q_correct :
      IZR (pv sh) * bpow radix2 (-255) * u).
 Proof.
 intros vl vh v Pvl Pvh Hvh Hv.
-destruct (wide_c_pair 12) as [Pc _].
-pose proof (wide_c_range 12 ltac:(lia)) as Hc.
-destruct (add_pair_correct _ (0%Z, 1%Z) Pc (pair_ok_low 1 ltac:(lia)) ltac:(rewrite pv_low; lia))
-  as [Pc1 Vc1].
-rewrite pv_low in Vc1.
-assert (H12l : S_ok (pv (DyadicAtan.WIDE_C 12))) by (unfold S_ok; lia).
-assert (H12h : S_ok (pv (DyadicAtan.add_pair (DyadicAtan.WIDE_C 12) (0%Z, 1%Z))))
-  by (unfold S_ok; lia).
-pose proof (wide_c_bounds 12) as HcR. rewrite <- Vc1 in HcR.
-change (2 * Z.of_nat 12 + 1)%Z with 25%Z in HcR.
-pose proof (wide_q_inv 12 vl vh _ _ v (1 / 25) ltac:(lia) Pvl Pvh Hvh Hv Pc Pc1 H12l H12h HcR)
-  as HI.
-destruct (DyadicAtan.wide_q_loop 12 vl vh (DyadicAtan.WIDE_C 12)
-            (DyadicAtan.add_pair (DyadicAtan.WIDE_C 12) (0%Z, 1%Z))) as (sl, sh).
+(* [v] between the high halves of [vl] and of [vh], plus 1, at 2^-128 *)
+assert (H0 : (0 <= fst vl)%Z) by (destruct Pvl; lia).
+assert (H1 : (fst vh + 1 <= 2 ^ 114 + 2 ^ 95 + 1)%Z) by (destruct Pvh; unfold pv in Hvh; lia).
+assert (HvH : IZR (fst vl) * bpow radix2 (-128) <= v <= IZR (fst vh + 1) * bpow radix2 (-128)).
+{ assert (E1 : (fst vl * 2 ^ 128 <= pv vl)%Z) by (destruct Pvl; unfold pv; lia).
+  assert (E2 : (pv vh <= (fst vh + 1) * 2 ^ 128)%Z) by (destruct Pvh; unfold pv; lia).
+  pose proof (z_scale_le _ _ 128 (-256) ltac:(lia) E1) as F1.
+  pose proof (z_scale_ge _ _ 128 (-256) ltac:(lia) E2) as F2.
+  change (128 + -256)%Z with (-128)%Z in F1, F2. lra. }
+pose proof (wide_q_high_correct (fst vl) (fst vh + 1) v H0 H1 HvH) as HH.
+destruct (DyadicAtan.wide_q_high (fst vl) (fst vh + 1)) as (hl, hh).
+destruct HH as (Phl & Phh & Shl & Shh & HhR).
+pose proof (wide_q_inv 4 vl vh hl hh v _ ltac:(lia) Pvl Pvh Hvh Hv Phl Phh Shl Shh HhR) as HI.
+rewrite <- (at_horner_high 8) in HI. change (8 + 4)%nat with 12%nat in HI.
+destruct (DyadicAtan.wide_q_loop 4 vl vh hl hh) as (sl, sh).
 destruct HI as (Pl & Ph & Hl & Hh & Hq). unfold S_ok in Hl, Hh.
 split; [exact Pl |]. split; [exact Ph |]. split; [lia |]. split; [lia |]. split; [exact Hq |].
 intros u Hu Huv. subst v.
@@ -359,8 +560,8 @@ Lemma wide_q_atan :
 Proof.
 intros vl vh v Pvl Pvh Hvh Hv. unfold DyadicAtan.wide_q.
 pose proof (wide_q_correct vl vh v Pvl Pvh Hvh Hv) as H.
-destruct (DyadicAtan.wide_q_loop 12 vl vh (DyadicAtan.WIDE_C 12)
-            (DyadicAtan.add_pair (DyadicAtan.WIDE_C 12) (0%Z, 1%Z))) as (sl, sh).
+destruct (DyadicAtan.wide_q_high (fst vl) (fst vh + 1)) as (hl, hh).
+destruct (DyadicAtan.wide_q_loop 4 vl vh hl hh) as (sl, sh).
 destruct H as (Pl & Ph & Hl & Hh & _ & HA).
 destruct (sub_pair_correct sl (0%Z, (2 ^ 69)%Z) Pl (pair_ok_low (2 ^ 69)%Z ltac:(lia))
             ltac:(rewrite pv_low; lia)) as [P V].
@@ -370,16 +571,17 @@ Qed.
 
 (** ** [wide_small] *)
 
-(** For [u] in [[ql, qh] 2^e], [wide_small ql qh e] bounds [atan u] at
-    2^-190, below 2^183 + 2^165. *)
+(** For [u] in [[ql, qh] 2^e] with [qh = ql + 2], as [wide_quot] gives
+    them ([AccAtan2Arith.wide_quot_correct]), [wide_small ql qh e] bounds
+    [atan u] at 2^-190, below 2^183 + 2^165. *)
 Lemma wide_small_correct :
-  forall ql qh e lo hi u, pair_ok ql -> pair_ok qh ->
+  forall ql qh e lo hi u, pair_ok ql -> pair_ok qh -> pv qh = (pv ql + 2)%Z ->
   IZR (pv ql) * bpow radix2 e <= u <= IZR (pv qh) * bpow radix2 e ->
   DyadicAtan.wide_small ql qh e = Some (lo, hi) ->
   pair_ok lo /\ pair_ok hi /\ (pv hi <= 2 ^ 183 + 2 ^ 165)%Z /\
   IZR (pv lo) * bpow radix2 (-190) <= atan u <= IZR (pv hi) * bpow radix2 (-190).
 Proof.
-intros ql qh e lo hi u Pql Pqh [Hu1 Hu2] H.
+intros ql qh e lo hi u Pql Pqh Eqh [Hu1 Hu2] H.
 unfold DyadicAtan.wide_small in H.
 destruct (checked_u 32 (-2 * e - 512)) as [s |] eqn:Es; [| discriminate H].
 cbv beta iota zeta in H.
@@ -387,13 +589,27 @@ apply checked_u_range in Es. destruct Es as [Es Hs]. subst s.
 set (s := (-2 * e - 512)%Z) in *.
 (* [v] in [[vl, vh]] at 2^-256 *)
 destruct (mul_hi_dn ql ql Pql Pql) as [Pml Dml].
-destruct (mul_hi_up qh qh Pqh Pqh) as (Pmh & Umh & _).
-destruct (shr_pair_dn _ s Pml ltac:(lia)) as (Pvl & Dvl & _).
-destruct (shr_pair_up _ s Pmh ltac:(lia)) as (Pvh & Uvh & _).
+assert (Uml : (pv ql * pv ql < (pv (DyadicAtan.mul_hi ql ql false) + 1) * 2 ^ 256)%Z).
+{ rewrite (proj2 (mul_hi_correct ql ql false Pql Pql)). cbn [andb]. rewrite Z.add_0_r.
+  pose proof (Z.mul_succ_div_gt (pv ql * pv ql) (2 ^ 256) ltac:(lia)). lia. }
+destruct (shr_pair_dn _ s Pml ltac:(lia)) as (Pvl & Dvl & Uvl).
 set (vl := DyadicAtan.shr_pair (DyadicAtan.mul_hi ql ql false) s false) in *.
-set (vh := DyadicAtan.shr_pair (DyadicAtan.mul_hi qh qh true) s true) in *.
 set (ml := DyadicAtan.mul_hi ql ql false) in *.
-set (mh := DyadicAtan.mul_hi qh qh true) in *.
+pose proof (pv_nonneg ql Pql) as Nql. pose proof (pv_nonneg qh Pqh) as Nqh.
+pose proof (pv_nonneg _ Pvl) as Nvl.
+assert (Ns : (0 < 2 ^ s)%Z) by (apply Z.pow_pos_nonneg; lia).
+assert (Bqh : (pv qh < 2 ^ 256)%Z) by (destruct Pqh; unfold pv; lia).
+(* [vl <= 2^256 - 6], as [ql <= 2^256 - 3], so that [vl + 5] is a pair *)
+assert (Bvl : (pv vl + 5 < 2 ^ 256)%Z).
+{ assert (E1 : (pv vl * 1 <= pv vl * 2 ^ s)%Z) by (apply Z.mul_le_mono_nonneg_l; lia).
+  assert (E2 : (pv vl * 2 ^ 256 <= pv ml * 2 ^ 256)%Z) by (apply Z.mul_le_mono_nonneg_r; lia).
+  assert (E3 : (pv ql * pv ql <= (2 ^ 256 - 3) * (2 ^ 256 - 3))%Z)
+    by (apply Z.mul_le_mono_nonneg; lia).
+  lia. }
+destruct (add_pair_correct vl (0%Z, 5%Z) Pvl (pair_ok_low 5 ltac:(lia))
+            ltac:(rewrite pv_low; exact Bvl)) as [Pvh Vvh].
+rewrite pv_low in Vvh.
+set (vh := DyadicAtan.add_pair vl (0%Z, 5%Z)) in *.
 assert (OV : pair_ok DyadicAtan.WIDE_VMAX)
   by (unfold pair_ok, DyadicAtan.WIDE_VMAX; cbn [fst snd]; lia).
 rewrite (pair_lt_correct _ _ OV Pvh) in H.
@@ -402,7 +618,6 @@ destruct (Z.ltb_spec (pv DyadicAtan.WIDE_VMAX) (pv vh)) as [V | V];
 cbv beta iota in H.
 assert (Hvh : (pv vh <= 2 ^ 242 + 2 ^ 223)%Z)
   by (change (pv DyadicAtan.WIDE_VMAX) with ((2 ^ 114 + 2 ^ 95) * 2 ^ 128 + 0)%Z in V; lia).
-pose proof (pv_nonneg ql Pql) as Nql. pose proof (pv_nonneg qh Pqh) as Nqh.
 assert (Hl0 : 0 <= IZR (pv ql) * bpow radix2 e)
   by (apply Rmult_le_pos; [apply IZR_le; lia | apply bpow_ge_0]).
 assert (Hu0 : 0 <= u) by lra.
@@ -410,9 +625,16 @@ assert (Hu0 : 0 <= u) by lra.
 assert (Hdl : (pv vl * 2 ^ (s + 256) <= pv ql * pv ql)%Z).
 { rewrite Z.pow_add_r, Z.mul_assoc by lia.
   apply Z.le_trans with (pv ml * 2 ^ 256)%Z; [apply Z.mul_le_mono_nonneg_r; lia | exact Dml]. }
+(* [ql^2 < (vl + 1) 2^(s + 256)], and [qh^2 - ql^2 = 4 ql + 4 <= 4 2^256] *)
 assert (Huh : (pv qh * pv qh <= pv vh * 2 ^ (s + 256))%Z).
-{ rewrite Z.pow_add_r, Z.mul_assoc by lia.
-  apply Z.le_trans with (pv mh * 2 ^ 256)%Z; [exact Umh | apply Z.mul_le_mono_nonneg_r; lia]. }
+{ rewrite Vvh, Eqh, Z.pow_add_r by lia.
+  assert (E1 : ((pv ml + 1) * 2 ^ 256 <= (pv vl + 1) * 2 ^ s * 2 ^ 256)%Z)
+    by (apply Z.mul_le_mono_nonneg_r; lia).
+  assert (E2 : (1 * 2 ^ 256 <= 2 ^ s * 2 ^ 256)%Z) by (apply Z.mul_le_mono_nonneg_r; lia).
+  replace ((pv ql + 2) * (pv ql + 2))%Z with (pv ql * pv ql + 4 * pv ql + 4)%Z by ring.
+  replace ((pv vl + 5) * (2 ^ s * 2 ^ 256))%Z
+    with ((pv vl + 1) * 2 ^ s * 2 ^ 256 + 4 * (2 ^ s * 2 ^ 256))%Z by ring.
+  lia. }
 assert (Hee : 0 <= bpow radix2 e * bpow radix2 e) by (apply Rmult_le_pos; apply bpow_ge_0).
 assert (Hb : bpow radix2 (-256) = bpow radix2 (s + 256) * (bpow radix2 e * bpow radix2 e)).
 { rewrite <- !bpow_plus. f_equal. unfold s. lia. }

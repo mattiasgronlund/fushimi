@@ -3766,7 +3766,7 @@ mod mpfr {
         assert!(found == pins, "not as `ACC_PINS` has it: found {found:?}");
     }
 
-    // `WIDE_C` of `src/dyadic/atan/acc_atan2.rs` is floor(2^255 / (2k + 1)) for k from 0 to 12:
+    // `WIDE_C` of `src/dyadic/atan/acc_atan2.rs` is floor(2^255 / (2k + 1)) for k from 0 to 3:
     // c (2k + 1) <= 2^255 < (c + 1) (2k + 1) for each entry c, with the products by `mul_wide`.
     #[test]
     fn wide_c_exact() {
@@ -3783,6 +3783,65 @@ mod mpfr {
             assert!(
                 times(c, d).is_some_and(|p| p <= top) && times(c1, d).is_none_or(|p| p > top),
                 "WIDE_C[{k}] = {c:?} is not floor(2^255 / {d})"
+            );
+        }
+    }
+
+    // `HIGH_C` of `src/dyadic/atan/acc_atan2.rs` is floor(2^131 / (2k + 1)) for k = j + 4 and j
+    // from 0 to 8: c (2k + 1) <= 2^131 < (c + 1) (2k + 1) for each entry c, in `rug`'s integers.
+    #[test]
+    fn high_c_exact() {
+        use rug::Integer;
+        let top = Integer::from(1) << 131u32;
+        for (j, &c) in acc_atan2::HIGH_C.iter().enumerate() {
+            let d = 2 * j as u32 + 9;
+            let c = Integer::from(c);
+            assert!(
+                Integer::from(&c * d) <= top && (Integer::from(&c + 1u32) * d) > top,
+                "HIGH_C[{j}] = {c} is not floor(2^131 / {d})"
+            );
+        }
+    }
+
+    // `wide_q_high` of `src/dyadic/atan/acc_atan2.rs` gives [l, h] at 2^-255 that hold S(v) =
+    // sum_{j=0}^{8} (-v)^j / (2j + 9) for each v in [vl, vh] at 2^-128, as `rug`'s integers
+    // compute it: S decreases with v there, so that l <= S(vh) and S(vl) <= h. At vh = vl + 1,
+    // the closest that `wide_q` passes, l and h are at most 3 units at 2^-131 apart. For vh up to
+    // 2^114 + 2^95 + 1, the largest that `wide_q` passes, at random and at the ends of the range.
+    #[test]
+    fn wide_q_high_exact() {
+        use rug::Integer;
+        let int = |(hi, lo): (u128, u128)| (Integer::from(hi) << 128u32) + lo;
+        // d = 9 * 11 * ... * 25, and S(v) d 2^1024 for v at 2^-128, by Horner's scheme.
+        let d: u64 = (0..9).map(|j| 2 * j + 9).product();
+        let s = |v: u128| {
+            (0..8u32).rev().fold(Integer::from(d / 25), |s, j| {
+                (Integer::from(d / (2 * u64::from(j) + 9)) << (128 * (8 - j))) - s * v
+            })
+        };
+        let top = (1u128 << 114) + (1 << 95) + 1;
+        let mut args = vec![(0, 0), (0, 1), (0, top), (top - 1, top), (top, top)];
+        let mut rng = Rng(216);
+        for _ in 0..20_000 {
+            let mut random = || {
+                let r = u128::from(rng.next()) << 64 | u128::from(rng.next());
+                (r % top) >> rng.below(115)
+            };
+            let (v, w) = (random(), random());
+            args.extend([(v, v + 1), (v.min(w), v.max(w))]);
+        }
+        for (vl, vh) in args {
+            let what = format!("wide_q_high({vl:#x}, {vh:#x})");
+            let (l, h) = acc_atan2::wide_q_high(vl, vh);
+            let (l, h) = (int(l), int(h));
+            if vh == vl + 1 {
+                let w = Integer::from(&h - &l);
+                assert!(w <= Integer::from(3) << 124u32, "{what}: {w} wide");
+            }
+            // l d 2^1024 / 2^255 <= S(vh) d 2^1024, and the same for h.
+            assert!(
+                (l * d) << 769u32 <= s(vh) && s(vl) <= (h * d) << 769u32,
+                "{what} does not hold S"
             );
         }
     }
@@ -3833,6 +3892,42 @@ mod mpfr {
                 }
             }
         }
+    }
+
+    // `wide_quot` of `src/dyadic/atan/acc_atan2.rs` gives [ql, ql + 2] with ql b <= a 2^254 <=
+    // (ql + 2) b, as `rug`'s integers compute them, and no exact check of it fails
+    // (`check_failures`), for a and b of [2^127, 2^128): m 2^75 for the 53-bit m of `f64`s, and
+    // with all their bits random, each at random, with a = b, with a = 2^127 and with
+    // b = 2^128 - 1, and at the ends of the range.
+    #[test]
+    fn wide_quot_exact() {
+        use rug::Integer;
+        let int = |(hi, lo): (u128, u128)| (Integer::from(hi) << 128u32) + lo;
+        let (one, max) = (1 << 127, u128::MAX);
+        let mut args = vec![(one, one), (one, max), (max, one), (max, max)];
+        let mut rng = Rng(215);
+        for n in 0..20_000 {
+            let mut random = || {
+                let r = u128::from(rng.next()) << 64 | u128::from(rng.next());
+                let r = if n % 2 == 0 { r >> 75 << 75 } else { r };
+                r | one
+            };
+            let (a, b) = (random(), random());
+            args.extend([(a, b), (a, a), (one, b), (a, max)]);
+        }
+        check_failures();
+        for (a, b) in args {
+            let what = format!("wide_quot({a:#x}, {b:#x})");
+            let (ql, qh) = acc_atan2::wide_quot(a, b).expect(&what);
+            let (ql, qh) = (int(ql), int(qh));
+            assert!(qh == Integer::from(&ql + 2u32), "{what}: [{ql}, {qh}]");
+            let q = Integer::from(a) << 254u32;
+            assert!(
+                ql * b <= q && q <= qh * b,
+                "{what} does not hold a 2^254 / b"
+            );
+        }
+        assert_eq!(check_failures(), 0, "wide_quot: an exact check failed");
     }
 
     // The arguments of atan2 in `src/cr/tests/mpfr/hard_cases.wc`, as (y, x), each once, in the

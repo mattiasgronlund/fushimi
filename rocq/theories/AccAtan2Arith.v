@@ -10,10 +10,11 @@
     below 2^256, as pv a pv b < (2^256 - 1) 2^256.
 
     [wide_quot_correct]: [wide_quot a b] gives pairs [ql] and [qh] with
-    ql b <= a 2^254 <= qh b, from [q1 = quot_dn a b] (q1 b <= a 2^127,
-    [AccAtanArith.quot_dn_correct]), the remainder r = a 2^127 - q1 b,
-    which it checks to be below 2^128, and [quot_dn r b] and [quot_up r
-    b] for the low 127 bits.
+    ql b <= a 2^254 <= qh b and qh = ql + 2, from [q1 = quot_dn a b] (q1 b
+    <= a 2^127, [AccAtanArith.quot_dn_correct]), the remainder r = a 2^127
+    - q1 b, which it checks to be below 2^128, and for the low 127 bits
+    [q2l = quot_dn r b] and [q2l + 2], where it checks r 2^127 <= (q2l +
+    2) b.
 
     [wide_dyadic_correct]: [wide_dyadic neg p] is (-1)^neg pv p 2^-190
     exactly, as a normalized [Dyadic<3>]: [bit_len] puts the top bit of
@@ -32,6 +33,15 @@ Open Scope Z_scope.
 
 Local Lemma some_eq : forall (A : Type) (x y : A), Some x = Some y -> x = y.
 Proof. intros A x y H. injection H. intros E. exact E. Qed.
+
+Local Lemma checked_u_range :
+  forall w z q, checked_u w z = Some q -> q = z /\ 0 <= z < 2 ^ w.
+Proof.
+intros w z q. unfold checked_u.
+destruct (Z.leb_spec 0 z) as [Z0 | Z0], (Z.ltb_spec z (2 ^ w)) as [Z1 | Z1]; cbn [andb];
+  intros H; try discriminate H.
+apply some_eq in H. split; [symmetry; exact H | lia].
+Qed.
 
 Local Lemma pair_ok_low : forall c, 0 <= c < 2 ^ 128 -> pair_ok (0, c).
 Proof. intros c Hc. unfold pair_ok. cbn [fst snd]. lia. Qed.
@@ -182,7 +192,8 @@ Qed.
 Lemma wide_quot_correct :
   forall a b ql qh, 0 <= a < 2 ^ 128 -> 0 <= b < 2 ^ 128 ->
   DyadicAtan.wide_quot a b = Some (ql, qh) ->
-  pair_ok ql /\ pair_ok qh /\ pv ql * b <= a * 2 ^ 254 <= pv qh * b.
+  pair_ok ql /\ pair_ok qh /\ pv ql * b <= a * 2 ^ 254 <= pv qh * b /\
+  pv qh = pv ql + 2.
 Proof.
 intros a b ql qh Ha Hb H. unfold DyadicAtan.wide_quot in H.
 destruct (DyadicAtan.quot_dn a b) as [q1 |] eqn:Q1; [| discriminate H].
@@ -198,15 +209,21 @@ destruct (Z.eqb_spec (fst r) 0) as [R0 | R0]; cbn [negb] in H; [| discriminate H
 destruct Rok as [_ Rlo].
 assert (Er : snd r = a * 2 ^ 127 - q1 * b) by (unfold pv in Rv; rewrite R0 in Rv; lia).
 destruct (DyadicAtan.quot_dn (snd r) b) as [q2l |] eqn:Q2; [| discriminate H].
-destruct (DyadicAtan.quot_up (snd r) b) as [q2h |] eqn:Q3; [| discriminate H].
-cbv beta iota in H. apply some_eq, pair_equal_spec in H as [<- <-].
+destruct (checked_u 128 (q2l + 2)) as [q2h |] eqn:Q3; [| discriminate H].
+cbv beta iota in H.
 destruct (quot_dn_correct _ b q2l Rlo Hb Q2) as [Hq2l C2l].
-destruct (quot_up_correct _ b q2h Rlo Hb Q3) as [Hq2h C2h].
+apply checked_u_range in Q3 as [E2h Hq2h]. rewrite <- E2h in Hq2h.
+(* the check: [r 2^127 <= q2h b] *)
+destruct (mul_wide_pair q2h b Hq2h Hb) as [Pok Pv].
+destruct (half_pair (snd r) Rlo) as [Rok Rv2].
+rewrite (pair_lt_correct _ _ Pok Rok), Pv, Rv2 in H.
+destruct (Z.ltb_spec (q2h * b) (snd r * 2 ^ 127)) as [C2h | C2h]; [discriminate H |].
+apply some_eq, pair_equal_spec in H as [<- <-].
 destruct (half_pair q1 Hq1) as [Qok Qv].
 destruct (add_low _ q2l Qok Hq2l ltac:(rewrite Qv; lia)) as [Pl Vl].
 destruct (add_low _ q2h Qok Hq2h ltac:(rewrite Qv; lia)) as [Ph Vh].
 split; [exact Pl |]. split; [exact Ph |].
-rewrite Vl, Vh, Qv. rewrite Er in C2l, C2h. split; nia.
+rewrite Vl, Vh, Qv. rewrite Er in C2l, C2h. split; [split; nia | lia].
 Qed.
 
 (** ** [wide_dyadic] *)

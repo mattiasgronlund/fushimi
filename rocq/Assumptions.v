@@ -738,6 +738,7 @@ Definition printed := (
   @AccAtan2Arith.mul_hi_correct,
   @AccAtan2Arith.wide_quot_correct,
   @AccAtan2Arith.wide_dyadic_correct,
+  @AccAtan2Poly.wide_q_high_correct,
   @AccAtan2Poly.wide_q_correct,
   @AccAtan2Poly.wide_q_atan,
   @AccAtan2Poly.wide_small_correct,
