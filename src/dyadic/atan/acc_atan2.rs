@@ -1,5 +1,5 @@
 // The accurate stage of atan2, which its drivers in `src/dyadic/atan.rs` try where the test of
-// the second stage of the fast path fails (`fast_acc_atan2_dir` and `acc_ziv_atan2_near`), and
+// the second stage of the fast path fails (`fast_acc_atan2_dir2` and `acc_ziv_atan2_near`), and
 // before `ziv` and `ziv_near`: bounds on atan2(y, x) at 2^-190, about 2^-187 apart, computed in
 // integers, and the rounding of atan2(y, x) where both bounds round to the same `f64`. It is the
 // stage of atan, asin and acos in `src/dyadic/atan/acc.rs`, whose header says how that computes,

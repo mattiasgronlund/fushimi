@@ -4,6 +4,7 @@ theories/ModelTrigTable.v
 theories/ModelAsinTable.v
 theories/ModelPowTable.v
 theories/ModelAccAtanTable.v
+theories/ModelAtanRowTable.v
 theories/Model.v
 theories/Encoding.v
 theories/Spec.v
@@ -295,6 +296,15 @@ theories/FastAtan1.v
 theories/FastAtanAsm.v
 theories/FastAtanQuot.v
 theories/FastAtan.v
+theories/AtanRowSpec.v
+theories/AtanRowTaylor.v
+theories/AtanRowTable.v
+theories/AtanRowLow.v
+theories/AtanRowHigh.v
+theories/AtanRowQuot.v
+theories/AtanRowLast.v
+theories/AtanRow.v
+theories/FastAtan2Row.v
 theories/FastAsinReal.v
 theories/FastAsinAngle.v
 theories/FastAsinSqrt.v

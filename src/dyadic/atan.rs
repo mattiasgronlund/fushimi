@@ -6,7 +6,8 @@
 // `atan_rn`, `atan_rd`, `atan_ru` and the others of `fushimi::cr`, and the tests on 64-bit Linux
 // and macOS compare them with those of MPFR, `src/mpfr_calls/mpfr.rs`.
 //
-// Each function first settles some arguments by rules: NaN, ±∞, the arguments outside the
+// Each function first settles some arguments by rules (atan2 after its stage 0, below, which
+// takes none of them but some of the tiny quotients): NaN, ±∞, the arguments outside the
 // domains of asin and acos, the arguments of atan and asin of magnitude below 2^-26 and 2^-27,
 // whose results are within an ulp of x, those of atan of magnitude at least 2^54, whose results
 // round as ±π/2 do, and those of atan2 at which it is a zero, ±π/4, ±π/2, ±3π/4 or ±π, or, for
@@ -45,8 +46,10 @@
 // drivers take as a parameter, and asin inline, in `asin_dir_with` and `asin_near_with`. The
 // drivers of atan2 try their own accurate stage, of `src/dyadic/atan/acc_atan2.rs`
 // (`acc_atan2_dir` and `acc_atan2_near`), after the fast path: in the directions in
-// `fast_acc_atan2_dir`, and to nearest in the slow branch `acc_ziv_atan2_near` of
-// `atan2_fast_near`, which `Model.v` transcribes as `DyadicAtan.acc_ziv_atan2_near_with`.
+// `fast_acc_atan2_dir2`, and to nearest in the slow branch `acc_ziv_atan2_near`, which `Model.v`
+// transcribes as `DyadicAtan.acc_ziv_atan2_near_with`. They reach both from stage 0, where its
+// rounding test fails, and from `atan2_dir_rest` and `atan2_near_rest`, which take the calls that
+// stage 0 does not.
 // `rocq/theories/DyAtan.v` and `rocq/theories/DyAsin.v` prove that each of the four functions,
 // at finite arguments in its domain (y != 0 or x > 0 for atan2), returns, wherever it returns,
 // a value on the side of its result that the rounding is on, and, where a rule settles the
@@ -74,10 +77,12 @@
 // `rocq/theories/AccAtan.v`, `rocq/theories/AccAtanAsin.v` and `rocq/theories/AccAtanAcos.v`
 // (`acc_atan_dir_correct`, `acc_atan_near_correct` and the same of asin and acos), and
 // `DyAtan.v` takes the fast path and the accurate stage of atan2 together from
-// `rocq/theories/AccAtan2.v` (`fast_acc_atan2_dir_correct`, of `fast_acc_atan2_dir`), and
+// `rocq/theories/AccAtan2.v` (`fast_acc_atan2_dir_correct`, of `fast_acc_atan2_dir`, and, after
+// stage 0, `fast_acc_atan2_dir2_correct`, of `fast_acc_atan2_dir2`), and
 // `DyAtanNear.v` the stage alone (`acc_atan2_near_correct`), so that their theorems hold where
 // the stage returns too; the headers of `src/dyadic/atan/acc.rs` and
-// `src/dyadic/atan/acc_atan2.rs` name the files that these build on.
+// `src/dyadic/atan/acc_atan2.rs` name the files that these build on. Both take stage 0 of atan2
+// from `rocq/theories/FastAtan2Row.v` (`fast_atan2_dir0_correct`, `fast_atan2_near0_correct`).
 // `rocq/theories/DyAtanExact.v` proves that each of the four functions returns its result, in
 // both directions, at every finite argument in its domain at which it is an `f64`. These are
 // ±0 for atan and asin, y = ±0 with x > 0 for atan2, and 1 for acos: at a result r that is an
@@ -107,14 +112,32 @@
 // `DyAtanSome.v` builds on `acc_atan_dir_some` and `acc_atan_near_some` of `AccAtan.v`, and
 // `DyAsinSome.v` on the same of asin and acos of `AccAtanAsin.v` and `AccAtanAcos.v`; for
 // atan2, `DyAtanSome.v` builds on `fast_acc_atan2_dir_some` of `AccAtan2.v`, of its fast path
-// and stage together, and on `acc_atan2_near_some` there, of the stage.
+// and stage together, on `fast_acc_atan2_dir2_some` there, of the second stage of the fast path
+// and the stage, and on `acc_atan2_near_some` there, of the stage.
 // `rocq/theories/FastAtanIndex.v` and `rocq/theories/FastAsinIndex.v` prove that the indices of
 // `ATAN_TABLE` and `ASIN_TABLE` are in bounds where `fast_atan_core` and `fast_atan1` are given
-// a `th` in [2^-61, 129/128] and `fast_asin_poly` a `t` in [2^-27, 1). That the fast path gives
-// them only arguments in those ranges, that the copy with `FMA` true does not panic either,
-// and, as for the rest of the kernel, that the slices of limbs are indexed in bounds and that,
-// with overflow checks, the integer arithmetic that `Model.v` computes without a check does not
-// overflow, are checked by reading.
+// a `th` in [2^-61, 129/128] and `fast_asin_poly` a `t` in [2^-27, 1), and
+// `rocq/theories/AtanRowQuot.v` proves that the index of `ATAN_ROW_TABLE` is in bounds where
+// `atan_row` is given a `q` in [2^-28, 1], as `row_quot` gives it (`row_index` and
+// `row_quot_correct`). That the fast path gives `fast_atan_core`, `fast_atan1` and
+// `fast_asin_poly` only arguments in those ranges, that the copy with `FMA` true does not panic
+// either, and, as for the rest of the kernel, that the slices of limbs are indexed in bounds
+// and that, with overflow checks, the integer arithmetic that `Model.v` computes without a check
+// does not overflow, are checked by reading.
+//
+// atan2 first tries its stage 0 (`fast_atan2_dir0` and `fast_atan2_near0`), before its rules. It
+// takes the y and x with |y| and |x| in [2^-256, 2^256) and |y / x| in (2^-27, 2^27)
+// (`row_range`), a range in which none of its steps overflows or underflows, so that it scales
+// nothing. With one division, it computes the quotient n / d of n = min(|y|, |x|) by
+// d = max(|y|, |x|) as a pair q + ql (`row_quot`), atan(q + ql) from the Taylor polynomial of
+// degree 8 of atan at c = i / 128, with i the integer nearest 128 q, whose coefficients are a
+// row of a table (`atan_row`, `ATAN_ROW_TABLE` of `src/dyadic/atan/row_table.rs`), within
+// 21/16 2^-64 of atan(n / d) relatively, and the angle of the octant from that (`row_octant`).
+// It rounds that with tests of its own, relative to the angle at 3/2 2^-64 (`row_round_dir` and
+// `row_round_near`), and puts the sign of y back. Where the test fails, the call goes to the
+// second stage of the fast path below, and past the rules and the first stage: the second stage
+// and those after it are right at every finite y and x other than 0. A call that stage 0 does not
+// take goes to the rules (`atan2_dir_rest` and `atan2_near_rest`).
 //
 // atan, asin, acos and atan2 try a fast path after their rules and before `ziv` and `ziv_near`
 // (`fast_atan_dir`, `fast_atan_near` and the others), with the rounding tests of
@@ -130,7 +153,7 @@
 // and acos try the accurate stage of `src/dyadic/atan/acc.rs`, whose header says what it
 // computes, and call `ziv` or `ziv_near` where it declines too. atan2 tries its own accurate
 // stage, of `src/dyadic/atan/acc_atan2.rs`, at 2^-190, where the second stage's test fails
-// (`fast_acc_atan2_dir` and `atan2_fast_near`), and calls `ziv` or `ziv_near` where it
+// (`fast_acc_atan2_dir2` and `acc_ziv_atan2_near`), and calls `ziv` or `ziv_near` where it
 // declines too, and at once where the first stage declines a result below 2^-1021.
 // Those of atan, asin and acos start at 2 limbs, as a test at 1 limb almost never passes after
 // a failed test of the second stage, but at 1 limb for acos at 1, which the fast path and the
@@ -175,15 +198,22 @@
 // `fast_quot` and `fast_recip`, with `rocq/theories/FastAtan1Mid.v`, and
 // `rocq/theories/FastAtanAsm.v` proves `pio2_add`, `split` and `octant`, and bounds `octant`
 // for an input within a given error d, which the first stages need (`octant_bound`, and
-// `octant_wide` for the angles up to 21/20 of stage 0). `rocq/theories/FastAsinPoly.v` bounds
-// the error of `fast_asin_poly`, from `rocq/theories/AsinSeries.v` for the series of
-// asin(√s) / √s, `rocq/theories/FastAsinTable.v` for the table (which
-// `rocq/theories/ModelAsinTable.v` transcribes), `rocq/theories/FastAsinPolyGappa.v` for the
-// round-off of its polynomial, and `rocq/theories/FastAsinPolyTail.v`,
-// `rocq/theories/FastAsinPolyRed.v` and `rocq/theories/FastAsinPolyB.v` for the steps.
+// `octant_wide` for the angles up to 21/20 of stage 0 of asin and acos).
+// `rocq/theories/FastAsinPoly.v` bounds the error of `fast_asin_poly`, from
+// `rocq/theories/AsinSeries.v` for the series of asin(√s) / √s,
+// `rocq/theories/FastAsinTable.v` for the table (which `rocq/theories/ModelAsinTable.v`
+// transcribes), `rocq/theories/FastAsinPolyGappa.v` for the round-off of its polynomial, and
+// `rocq/theories/FastAsinPolyTail.v`, `rocq/theories/FastAsinPolyRed.v` and
+// `rocq/theories/FastAsinPolyB.v` for the steps.
 // `rocq/theories/FastAtan.v` proves that the fast paths of atan and atan2 return their results
 // rounded, from either stage, with and without an FMA, with `rocq/theories/FastAtanQuot.v` for
-// the quotients of the second stage.
+// the quotients of the second stage. `rocq/theories/FastAtan2Row.v` proves the same of stage 0
+// of atan2, from `rocq/theories/AtanRowQuot.v` for its range and its quotient,
+// `rocq/theories/AtanRow.v` for the pair of `atan_row`, and `rocq/theories/AtanRowLast.v` for the
+// octant and the rounding tests. `AtanRow.v` builds on `rocq/theories/AtanRowTable.v` for the
+// table (which `rocq/theories/ModelAtanRowTable.v` transcribes), `rocq/theories/AtanRowTaylor.v`
+// for the series, and `rocq/theories/AtanRowLow.v` and `rocq/theories/AtanRowHigh.v` for the
+// round-off at the rows 0 to 2 and at the others.
 // `rocq/theories/FastAsin.v` proves the same of asin and acos, from
 // `rocq/theories/FastDdSqrt.v` for `dd_sqrt` and `stage0_sqrt`, and
 // `rocq/theories/FastAsinSqrt.v`, `rocq/theories/FastAsinQuot.v`,
@@ -196,6 +226,8 @@
 // `src/binary64/acos/acos.c` by A. Sibidanov (MIT license), at commit 660067d, whose reduction
 // `fast_asin_poly` takes; its table, `ASIN_TABLE`, is our own.
 
+#[cfg(test)]
+use super::fast::{fast_enabled, record_fast};
 use super::{
     consts::pi,
     exp::{away, toward_zero, two_pow, SHIFTER, TINY_HYP, TINY_NEAR},
@@ -209,12 +241,14 @@ use crate::simd::two_prod_err;
 use acc::{acc_acos_dir, acc_acos_near, acc_asin_dir, acc_asin_near, acc_atan_dir, acc_atan_near};
 use acc_atan2::{acc_atan2_dir, acc_atan2_near};
 use asin_table::ASIN_TABLE;
+use row_table::ATAN_ROW_TABLE;
 use tables::ATAN_TABLE;
 
 mod acc;
 mod acc_atan2;
 mod acc_table;
 mod asin_table;
+mod row_table;
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -892,9 +926,10 @@ fn split(v: f64) -> (f64, i64) {
     )
 }
 
-// The result of every fast path below from r = rh + rl in [0, 4/5], an angle in double-double,
-// or in [0, π/3] from stage 0 of asin and acos at t > 1/2, which takes acos t there, in the arm
-// (true, false) for asin and the arms (false, false) and (false, true) for acos:
+// The result of every fast path below but stage 0 of atan2, which has `row_octant`, from
+// r = rh + rl in [0, 4/5], an angle in double-double, or in [0, π/3] from stage 0 of asin and
+// acos at t > 1/2, which takes acos t there, in the arm (true, false) for asin and the arms
+// (false, false) and (false, true) for acos:
 // (h, l, e, err) with |f 2^-e - (h + l)| <= err for f = r if not `swap` and not `neg`, π - r
 // if `neg` only, π/2 - r if `swap` only, and π/2 + r if both, as in the octants of atan2. Each
 // sum other than r is at least π/2 - π/3 = π/6 > 1/2, and those that reach above 2 are halved, so
@@ -903,7 +938,7 @@ fn split(v: f64) -> (f64, i64) {
 // relatively, with the angle at least 2^-1020, where f is that angle itself (`octant_correct`),
 // and bounds |f 2^-e - (h + l)| by 3 d for r within d of the angle in the same senses, for
 // 2^-100 <= d <= 2^-60, which the first stages need (`octant_bound`), and bounds it in the same
-// way for angles up to 21/20, which stage 0 needs (`octant_wide`).
+// way for angles up to 21/20, which stage 0 of asin and acos needs (`octant_wide`).
 //
 // Always inlined: LLVM by itself called it out of line from the first stage that `acos_dir` had
 // before stage 0, at 15 to 19 more instructions per directed `acos` on x uniform in [-1, 1), on
@@ -1118,6 +1153,178 @@ fn fast_atan2_pos1<const FMA: bool>(
     }
 }
 
+// 3/2 2^-64: the bound of the rounding tests of stage 0 of atan2, relative to h, with slack
+// over the 175/128 2^-64 h within which `row_octant` gives the angle.
+const ROW_TEST: f64 = 1.5 * f64::EPSILON / 4096.0;
+
+// 0, π/2, π and π/2 in double-double, which stage 0 of atan2 adds ±atan(n / d) to, by the index
+// `swap` + 2 `neg` of the octant. The products by 2 are exact.
+const ROW_BASE: [(f64, f64); 4] = {
+    let (h, l) = (f64::from_bits(PIO2[0]), f64::from_bits(PIO2[1]));
+    [(0.0, 0.0), (h, l), (2.0 * h, 2.0 * l), (h, l)]
+};
+
+// Whether stage 0 of atan2 takes a = |y| and b = |x|: 2^-256 <= a, b < 2^256 and
+// 2^-27 < a / b < 2^27, from their bits. The first holds iff both exponent fields are in
+// [767, 1279), and the second iff the bits of a and b differ by less than 27 2^52, as they are
+// linear in the significand between two powers of 2. It is false for the zeros, the
+// subnormals, the infinities and NaN. `rocq/theories/AtanRowQuot.v` proves that the arguments
+// that it takes are in the range of the proofs of the functions below (`row_range_args`).
+#[inline(always)]
+fn row_range(a: f64, b: f64) -> bool {
+    const K: u64 = 27 << 52;
+    const L: u64 = (1023 - 256) << 52;
+    let (a, b) = (a.to_bits(), b.to_bits());
+    (a.wrapping_sub(L) | b.wrapping_sub(L)) >> 61 == 0
+        && a.wrapping_sub(b).wrapping_add(K - 1) < 2 * K - 1
+}
+
+// n / d as q + ql, with one division, for n <= d in the range of `row_range`, where no product
+// overflows or loses bits below 2^-1074: q = RN(n RN(1 / d)), and the rest n / d - q =
+// (n - q d) / d from the same RN(1 / d). p + pe = q d exactly [Dekker], and n - p is exact by
+// Sterbenz's lemma, but q is not always RN(n / d), so that n - q d can need 54 bits and the
+// subtraction of pe can round, which costs 2^-53 of ql. `rocq/theories/AtanRowQuot.v` proves
+// that q + ql is within 2^-102 q of n / d, and q in [2^-28, 1] (`row_quot_correct`).
+#[inline(always)]
+fn row_quot<const FMA: bool>(n: f64, d: f64) -> (f64, f64) {
+    let v = 1.0 / d;
+    let q = n * v;
+    let p = q * d;
+    let pe = two_prod_err::<FMA>(q, d, p);
+    (q, ((n - p) - pe) * v)
+}
+
+// atan(q + ql) in double-double, as (rh, rl) with rh = RN(rh + rl), for (q, ql) from `row_quot`:
+// the Taylor polynomial of degree 8 of atan at c = i / 128 in h = q - c, for the integer i
+// nearest 128 q, so that |h| <= 2^-8 and h is exact, with the coefficients from the row i of
+// `ATAN_ROW_TABLE`, and the derivative of the terms of degree 1 and 2 times ql. atan c and the
+// coefficient of h are the double-doubles k(0) + k(1) and k(2) + k(3), and that of h^n is
+// k(n + 2) for n >= 2. h k(2) is exact as p1 + e1 [Dekker]. The rest is in plain `f64`: `tail` is
+// the sum of the terms from h^2 on, over h^2. `rocq/theories/AtanRow.v` proves that rh + rl is
+// within 21/16 2^-64 of atan(n / d) relatively, for the n and d of `row_quot`
+// (`atan_row_correct`), from `rocq/theories/AtanRowTable.v` for the table.
+#[inline(always)]
+fn atan_row<const FMA: bool>(q: f64, ql: f64) -> (f64, f64) {
+    // 128 q is exact, and adding and subtracting `SHIFTER` rounds it to an integer.
+    let ks = q * 128.0 + SHIFTER;
+    let c = (ks - SHIFTER) * (1.0 / 128.0);
+    // ks is the integer SHIFTER + i, so its low 32 bits are i, which is in 0..=128 for q in
+    // [2^-28, 1], so that the index is in bounds (`row_index` in `AtanRowQuot.v`).
+    let i = ks.to_bits() as i32 as i64;
+    let row = &ATAN_ROW_TABLE[i as usize];
+    let k = |j: usize| f64::from_bits(row[j]);
+    let h = q - c;
+    let p1 = h * k(2);
+    let e1 = two_prod_err::<FMA>(h, k(2), p1);
+    let h2 = h * h;
+    let tail = (k(4) + h * k(5)) + h2 * ((k(6) + h * k(7)) + h2 * ((k(8) + h * k(9)) + h2 * k(10)));
+    let low = (e1 + (h * k(3) + ql * k(2))) + h * (h * tail + k(4) * (ql + ql));
+    // atan c >= atan(1/128) > 2^-8 >= |p1| for i >= 1, and k(0) = 0 for i = 0, so that Fast2Sum
+    // applies, twice.
+    let (s, e) = fast_two_sum(k(0), p1);
+    fast_two_sum(s, e + (k(1) + low))
+}
+
+// The angle of stage 0 of atan2 from r = rh + rl, atan(n / d) in [0, 4/5] from `atan_row`, as
+// (h, l) with h = RN(h + l): r, π - r if `neg` only, π/2 - r if `swap` only, and π/2 + r if both,
+// as `octant` has them, but without a scaling, and with no branch on the octant: a constant of
+// `ROW_BASE` plus r or -r. That constant is 0 or above r, so that Fast2Sum applies.
+// `rocq/theories/AtanRowLast.v` proves that h + l is within 175/128 2^-64 h of the angle
+// (`row_octant_correct`).
+#[inline(always)]
+fn row_octant(swap: bool, neg: bool, rh: f64, rl: f64) -> (f64, f64) {
+    let (bh, bl) = ROW_BASE[usize::from(swap) + 2 * usize::from(neg)];
+    let flip = swap != neg;
+    let rh = if flip { -rh } else { rh };
+    let (s, s0) = fast_two_sum(bh, rh);
+    let rl = if flip { -rl } else { rl };
+    fast_two_sum(s, (s0 + bl) + rl)
+}
+
+// The rounding toward +∞ if `up` and toward -∞ otherwise of an angle within 175/128 2^-64 h of
+// h + l, for (h, l) from `row_octant`, or `None` where l cannot decide it. As `round_dir_err`,
+// it takes the step from h by the sign bit of l, where |l| is above the bound of the error, but
+// that bound is relative to h (`ROW_TEST`), so that h needs no scaling into (1/2, 2) and the
+// result none back. `rocq/theories/AtanRowLast.v` proves it (`row_round_dir_correct`).
+#[inline(always)]
+fn row_round_dir(h: f64, l: f64, up: bool) -> Option<f64> {
+    let passed = l.abs() > h * ROW_TEST;
+    #[cfg(test)]
+    record_fast(passed);
+    if passed {
+        Some(f64::from_bits(
+            h.to_bits() + up as u64 - (l.to_bits() >> 63),
+        ))
+    } else {
+        None
+    }
+}
+
+// The same to nearest: the angle is between h + (l - t) and h + (l + t) for t = `ROW_TEST` h, and
+// where both round to one `f64`, that is its rounding [Ziv]. `rocq/theories/AtanRowLast.v`
+// proves it (`row_round_near_correct`).
+#[inline(always)]
+fn row_round_near(h: f64, l: f64) -> Option<f64> {
+    let t = h * ROW_TEST;
+    let r = h + (l + t);
+    let passed = r == h + (l - t);
+    #[cfg(test)]
+    record_fast(passed);
+    if passed {
+        Some(r)
+    } else {
+        None
+    }
+}
+
+// atan2(|y|, x) in double-double by stage 0 of atan2, as (h, l) with h = RN(h + l) and h + l
+// within 175/128 2^-64 h of it, or `None` where `row_range` does not take |y| and |x|:
+// atan(n / d) for n = min(|y|, |x|) and d = max(|y|, |x|), and the angle of the octant from it.
+// `rocq/theories/FastAtan2Row.v` proves the two functions below, which round it.
+#[inline(always)]
+fn fast_atan2_pos0<const FMA: bool>(y: f64, x: f64) -> Option<(f64, f64)> {
+    let (a, b) = (y.abs(), x.abs());
+    if !row_range(a, b) {
+        return None;
+    }
+    let swap = a > b;
+    let (n, d) = if swap { (b, a) } else { (a, b) };
+    let (q, ql) = row_quot::<FMA>(n, d);
+    let (rh, rl) = atan_row::<FMA>(q, ql);
+    Some(row_octant(swap, x < 0.0, rh, rl))
+}
+
+// Stage 0 of atan2, which `atan2_dir_with` tries before its rules: atan2(y, x) rounded toward +∞
+// if `up` and toward -∞ otherwise, as `Some(Some(r))`, or `None` where `row_range` does not take
+// y and x, NaN, zeros and infinities among them, and `Some(None)` where the rounding test failed.
+// Here `Some(None)` leaves the call to the second stage, and `None` to the rules and the first
+// stage. In `fast_atan2_dir1`, it is `None` that leaves it to the second stage, and `Some(None)`
+// to `ziv`. The result has the sign of y, as an `xor_sign`.
+// `rocq/theories/FastAtan2Row.v` proves that r is that rounding, for any y and x
+// (`fast_atan2_dir0_correct`), and that the result is the same with and without an FMA
+// (`fast_atan2_dir0_fma`).
+#[inline(always)]
+fn fast_atan2_dir0<const FMA: bool>(y: f64, x: f64, up: bool) -> Option<Option<f64>> {
+    #[cfg(test)]
+    if !stage0_enabled() || !fast_enabled() {
+        return None;
+    }
+    let (h, l) = fast_atan2_pos0::<FMA>(y, x)?;
+    Some(row_round_dir(h, l, up != (y < 0.0)).map(|r| xor_sign(r, y)))
+}
+
+// The same to nearest, which `atan2_near_with` tries before its rules
+// (`fast_atan2_near0_correct` and `fast_atan2_near0_fma` in `rocq/theories/FastAtan2Row.v`).
+#[inline(always)]
+fn fast_atan2_near0<const FMA: bool>(y: f64, x: f64) -> Option<Option<f64>> {
+    #[cfg(test)]
+    if !stage0_enabled() || !fast_enabled() {
+        return None;
+    }
+    let (h, l) = fast_atan2_pos0::<FMA>(y, x)?;
+    Some(row_round_near(h, l).map(|r| xor_sign(r, y)))
+}
+
 // 2^-60: the bound on |y - (h + l)| of stage 0 of asin and acos, where it calls
 // `fast_asin_poly`, with slack over the 7 2^-64 relative bound of `fast_asin_poly`.
 const ERR60: f64 = f64::EPSILON / 256.0;
@@ -1286,7 +1493,7 @@ fn fast_acos_val0<const FMA: bool>(x: f64) -> Option<(f64, f64, i64, f64)> {
 
 #[cfg(test)]
 thread_local! {
-    // Whether stage 0 of asin and acos is enabled on this thread.
+    // Whether stage 0 of asin, acos and atan2 is enabled on this thread.
     static STAGE0: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
     // Whether the first stages of atan and atan2 are enabled on this thread.
     static STAGE1: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
@@ -1314,11 +1521,12 @@ fn acc_enabled() -> bool {
     ACC.with(|s| s.get())
 }
 
-/// Enables or disables stage 0 of the fast paths of asin and acos on this thread. Disabled,
-/// `fast_asin_dir0` and the others return `None`, so that every fast path of asin and acos starts
-/// at its second stage.
+/// Enables or disables stage 0 of asin, acos and atan2 on this thread. Disabled,
+/// `fast_asin_dir0`, `fast_atan2_dir0` and the others return `None`, so that every fast path of
+/// asin and acos starts at its second stage, and atan2 with its rules and the first stage.
+/// Stage 0 of atan2 returns `None` where the fast path is disabled too (`set_fast_path`).
 #[cfg(test)]
-pub(crate) fn set_asin_stage0(enabled: bool) {
+pub(crate) fn set_inv_trig_stage0(enabled: bool) {
     STAGE0.with(|s| s.set(enabled));
 }
 
@@ -1329,7 +1537,8 @@ fn stage0_enabled() -> bool {
 
 /// Enables or disables the first stages of the fast paths of atan and atan2 on this thread.
 /// Disabled, `fast_atan_dir1` and the others return `None`, so that the fast paths of atan and
-/// atan2 take their second stages (`fast_atan_dir2` and the others).
+/// atan2 take their second stages (`fast_atan_dir2` and the others), atan2 where its stage 0
+/// does not take the call (`set_inv_trig_stage0`).
 #[cfg(test)]
 pub(crate) fn set_atan_stage1(enabled: bool) {
     STAGE1.with(|s| s.set(enabled));
@@ -1346,7 +1555,8 @@ fn stage1_enabled() -> bool {
 // -f(-x) rounded down. atan's direction and the sign of its result, and those of asin's stage 0
 // rounded down or up, come from the sign bit of x, with no jump on it (`xor_sign`). That differs
 // from x < 0 only at x = -0, which the rules for a tiny |x| take before the fast paths, and at a
-// NaN, which the rules take first.
+// NaN, which the rules take first. Stage 0 of atan2 puts the sign bit of y on its result in the
+// same way, in the directions and to nearest, and takes no zero and no NaN (`row_range`).
 // In a crate that links `cr`, built for Haswell, atan rounded down or up then took one
 // conditional branch, about half a mispredicted branch and 1.51 instructions fewer per call than
 // with a jump on x < 0, on sets of 4,096 calls of random sign in [-10, 10) and [-1, 1) and
@@ -1434,10 +1644,10 @@ fn fast_acos_dir<const FMA: bool>(x: f64, up: bool) -> Option<f64> {
 
 // The fast path of atan2, and where its second stage's test fails, the accurate stage
 // (`acc_atan2_dir`); the results below 2^-1021 that its first stage sends on (`Some(None)`) go
-// to `ziv` at once, at no cost. The second stage and the accurate stage run out of line, in
-// `fast_acc_atan2_dir2`, where the second stage alone did before the accurate stage
-// (`fast_atan2_dir2`, the comment above `fast_atan_dir2`). `Model.v` transcribes the two as one
-// `fast_acc_atan2_dir`, with `fast_acc_atan2_dir2` inline.
+// to `ziv` at once, at no cost. `atan2_dir_rest` calls it at the arguments that stage 0 does not
+// take. The second stage and the accurate stage run out of line, in `fast_acc_atan2_dir2`, where
+// the second stage alone did before the accurate stage (`fast_atan2_dir2`, the comment above
+// `fast_atan_dir2`).
 // Both return early, and `fast_acc_atan2_dir2` rebuilds the `Some` of the accurate stage, where
 // `fast_atan2_dir2(y, x, up).or_else(|| acc_atan2_dir(y, x, up))` has the same value: with
 // `or_else`, LLVM no longer merged the first stage's `Some(None)` with the `None` of the stages
@@ -1458,10 +1668,11 @@ fn fast_acc_atan2_dir<const FMA: bool>(y: f64, x: f64, up: bool) -> Option<f64> 
 }
 
 // The second stage of atan2 in the directions (`fast_atan2_dir2`, inline here), and where its
-// test fails, the accurate stage, as `fast_acc_atan2_dir` says. Never inlined, as the comment
-// above `fast_atan_dir2` says of `fast_atan2_dir2`. In the build with the dispatch, this stays
-// out of line too, without the target feature `fma`, so that its copy with `FMA` computes
-// `two_prod_err` with a call of the library's `fma`.
+// test fails, the accurate stage, as `fast_acc_atan2_dir` says. Its callers are
+// `fast_acc_atan2_dir`, after the first stage, and `atan2_dir_with`, where the rounding test of
+// stage 0 fails. Never inlined, as the comment above `fast_atan_dir2` says of `fast_atan2_dir2`.
+// In the build with the dispatch, this stays out of line too, without the target feature `fma`,
+// so that its copy with `FMA` computes `two_prod_err` with a call of the library's `fma`.
 #[inline(never)]
 fn fast_acc_atan2_dir2<const FMA: bool>(y: f64, x: f64, up: bool) -> Option<f64> {
     if let Some(r) = fast_atan2_dir2::<FMA>(y, x, up) {
@@ -1726,11 +1937,11 @@ fn acos_start(x: f64) -> usize {
 
 // atan2(y, x) rounded to nearest by the fast path, or where its second stage's test fails, by
 // the accurate stage or `ziv_near` (`acc_ziv_atan2_near`); the results below 2^-1021 that its
-// first stage sends on (`Some(None)`) go to `ziv_near` at once. The second stage is inline here,
-// not out of line as in the directions (`fast_acc_atan2_dir`): out of line with the accurate
-// stage, it made atan2 take 3.01 to 5.34 more instructions and 1.00 more branch per call to
-// nearest on the sets of the comment on `fast_acc_atan2_dir`, built for haswell (counted as
-// there).
+// first stage sends on (`Some(None)`) go to `ziv_near` at once. `atan2_near_rest` calls it at the
+// arguments that stage 0 does not take. The second stage is inline here, not out of line as in
+// the directions (`fast_acc_atan2_dir`): out of line with the accurate stage, it made atan2 take
+// 3.01 to 5.34 more instructions and 1.00 more branch per call to nearest on the sets of the
+// comment on `fast_acc_atan2_dir`, built for haswell (counted as there).
 #[cfg_attr(fushimi_kernel_dispatch, inline(always))]
 fn atan2_fast_near<const FMA: bool>(y: f64, x: f64) -> f64 {
     match fast_atan2_near1::<FMA>(y, x) {
@@ -1744,7 +1955,8 @@ fn atan2_fast_near<const FMA: bool>(y: f64, x: f64) -> f64 {
     }
 }
 
-// The slow branch of `atan2_fast_near`: the accurate stage, and `ziv_near` where it declines.
+// The slow branch of `atan2_fast_near`, and of `atan2_near_with` where the tests of stage 0 and of
+// the second stage fail: the accurate stage, and `ziv_near` where it declines.
 // Cold and out of line, so that the driver holds one call for both, with y and x by value, as
 // `atan_slow_dir` says of atan. With the call of the stage in the driver, and one call of
 // `ziv_near` for its `None` and the first stage's `Some(None)`, `atan2_fast_near` kept y in its
@@ -1997,9 +2209,28 @@ level_entry! {
     fn atan2_dir<const UP: bool>(y: f64, x: f64) -> f64 = atan2_dir_with;
 }
 
-// The body of `atan2_dir`, with `FMA` for the products (`level_entry!`).
+// The body of `atan2_dir`, with `FMA` for the products (`level_entry!`): stage 0, and where its
+// rounding test fails, the second stage, the accurate stage and `ziv`, each of which is right at
+// every finite y and x other than 0. So those calls need no rule, and skip the first stage. The
+// calls that stage 0 does not take go to `atan2_dir_rest`.
 #[inline(always)]
 fn atan2_dir_with<const FMA: bool, const UP: bool>(y: f64, x: f64) -> f64 {
+    match fast_atan2_dir0::<FMA>(y, x, UP) {
+        Some(Some(r)) => r,
+        Some(None) => match fast_acc_atan2_dir2::<FMA>(y, x, UP) {
+            Some(r) => r,
+            // At 1 limb, as in `atan2_fast_near`.
+            None => ziv(&Atan2(y, x), UP, 1),
+        },
+        None => atan2_dir_rest::<FMA, UP>(y, x),
+    }
+}
+
+// atan2(y, x) toward +∞ if `UP` and toward -∞ otherwise at any y and x, without stage 0: by the
+// rules, the first stage of the fast path and the stages after it. `atan2_dir_with` calls it
+// where stage 0 does not take y and x.
+#[inline(always)]
+fn atan2_dir_rest<const FMA: bool, const UP: bool>(y: f64, x: f64) -> f64 {
     if y.is_nan() || x.is_nan() {
         f64::NAN
     } else if y == 0.0 {
@@ -2017,7 +2248,7 @@ fn atan2_dir_with<const FMA: bool, const UP: bool>(y: f64, x: f64) -> f64 {
         // on arguments with y = ±∞ of which a quarter have x = +∞, a quarter x = -∞ and half a
         // finite x != 0, built for haswell and in the FMA copy built for x86-64, and 20.62 and
         // 18.62 fewer in the Dekker copy. The library built for haswell has 8,037 fewer bytes of
-        // code and no `ziv::<PiMul>`. `atan2_near_with` keeps one call: in the FMA copy built for
+        // code and no `ziv::<PiMul>`. `atan2_near_rest` keeps one call: in the FMA copy built for
         // x86-64, three there made `atan2_near` take 11.75 fewer on those arguments but 2.00 and
         // 2.89 more on two sets with x > 0 and |y / x| below 2^-27, and 0.74 more on CORE-MATH's
         // hard cases.
@@ -2059,9 +2290,22 @@ level_entry! {
     pub(crate) fn atan2_near(y: f64, x: f64) -> f64 = atan2_near_with;
 }
 
-// The body of `atan2_near`, with `FMA` for the products (`level_entry!`).
+// The body of `atan2_near`, with `FMA` for the products (`level_entry!`), as `atan2_dir_with`.
 #[inline(always)]
 fn atan2_near_with<const FMA: bool>(y: f64, x: f64) -> f64 {
+    match fast_atan2_near0::<FMA>(y, x) {
+        Some(Some(r)) => r,
+        Some(None) => match fast_atan2_near2::<FMA>(y, x) {
+            Some(r) => r,
+            None => acc_ziv_atan2_near(y, x),
+        },
+        None => atan2_near_rest::<FMA>(y, x),
+    }
+}
+
+// atan2(y, x) to nearest at any y and x, without stage 0, as `atan2_dir_rest`.
+#[inline(always)]
+fn atan2_near_rest<const FMA: bool>(y: f64, x: f64) -> f64 {
     if y.is_nan() || x.is_nan() {
         f64::NAN
     } else if y == 0.0 {

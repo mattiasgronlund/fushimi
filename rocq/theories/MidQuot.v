@@ -77,8 +77,9 @@ Qed.
 (** The arithmetic of [DyadicAtan.midpoint_quotient]: its hypotheses on
     [a], [b], [lo] and [hi] are those of its branch that returns
     [Some (Some f)], as [Z.ltb_ge], [Bool.eqb_prop] and [Z.eqb_eq] give
-    them, for [y] nonzero and [x > 0], as in [atan2_near_with]. Then [lo]
-    is [y / x], of magnitude [o 2^-1075] with [o] odd, below 2^-1021. *)
+    them, for [y] nonzero and [x > 0], as in [atan2_near_rest_with]. Then
+    [lo] is [y / x], of magnitude [o 2^-1075] with [o] odd, below
+    2^-1021. *)
 Lemma div_mid :
   forall y x a b lo hi,
   is_finite y = true -> is_finite x = true -> B2R y <> 0 -> 0 < B2R x ->

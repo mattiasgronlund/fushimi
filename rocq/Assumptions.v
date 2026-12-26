@@ -96,6 +96,7 @@ From Fushimi Require FastDdSqrt FastLogDd AsinhTaylor FastAhypOdd FastAhypNear1 
 From Fushimi Require FastAtanTables FastAtanPoly FastAtanCore FastAtan AsinSeries FastAsinTable
   FastAsinPolyGappa FastAsinPolyTail FastAsinPolyRed FastAsinPolyB FastAsinPoly FastAsin AtanExactDiv
   AtanPiConst FastAtanIndex FastAsinIndex.
+From Fushimi Require AtanRowTable AtanRowQuot AtanRowLast AtanRow FastAtan2Row.
 From Fushimi Require AccAtanArith AccAtanTables AccAtanPoly AccAtanAngle AccAtanFront AccAtan
   AccAtanAsin AccAtanAcos AccAtan2Arith AccAtan2Poly AccAtan2.
 From Fushimi Require FastRoundSubBits FastRoundSubCommon FastRoundSub FastRoundWide FastRoundWideErr
@@ -653,6 +654,16 @@ Definition printed := (
   @FastAtanIndex.fast_atan_pos_arg,
   @FastAtanIndex.fast_atan2_pos_arg,
   @FastAtanIndex.fast_asin_atan_arg,
+  @AtanRowTable.atan_row_table_ok,
+  @AtanRowQuot.row_quot_correct,
+  @AtanRow.atan_row_correct,
+  @AtanRowLast.row_octant_correct,
+  @AtanRowLast.row_round_dir_correct,
+  @AtanRowLast.row_round_near_correct,
+  @FastAtan2Row.fast_atan2_dir0_correct,
+  @FastAtan2Row.fast_atan2_near0_correct,
+  @FastAtan2Row.fast_atan2_dir0_fma,
+  @FastAtan2Row.fast_atan2_near0_fma,
   @AtanExactDiv.exact_div_correct,
   @AtanExactDiv.exact_div_fma,
   @AtanPiConst.pi_bounds_correct,

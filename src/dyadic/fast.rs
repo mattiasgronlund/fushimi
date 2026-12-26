@@ -6,19 +6,21 @@
 // `src/dyadic/log.rs` for ln x, log2 x, log10 x, asinh, acosh and atanh, whose results can be
 // negative (`round_dir_signed`, `round_near_signed`), `src/dyadic/trig.rs` for sin, cos and tan,
 // with the same tests, `src/dyadic/pow.rs` for x^y and x^n, `src/dyadic/atan.rs` for atan,
-// atan2, asin and acos, which round a positive h (`round_dir_err`, `round_near_err`), and
+// atan2, asin and acos, which round a positive h (`round_dir_err`, `round_near_err`), but for
+// stage 0 of atan2, which has tests of its own there (`row_round_dir`, `row_round_near`), and
 // `src/dyadic/root.rs` for cbrt and hypot. `round_dir_signed` and `round_near_signed` decide
 // from the bits of h, its sign bit included, with no branch on the sign of h. log.rs and trig.rs
 // also call `round_dir_signed_branch` and `round_near_signed_branch`, which branch on the sign of
 // h. They do so where the forms without the branch cost more; the callers' comments say which.
 // sinh and tanh, asinh and atanh near 0, and atan round f(|x|) and put the sign of x back on the
-// result with `xor_sign`, rounded down, up or to nearest. So do cbrt rounded to nearest and
-// asin's first stage (stage 0, `fast_asin_dir0`) rounded down or up. cbrt rounded down or up
-// keeps `if x < 0.0 { -r } else { r }`, row 167's form: built for Haswell, that is a blend with
-// no jump. asin's second stage and asin to nearest keep that form as well, and atan2 the same
-// with y in place of x, though built for Haswell it is a jump on the sign there rounded down or
-// up, and a blend with no jump to nearest: the comment above `fast_atan_dir` in atan.rs gives
-// the counts with `xor_sign` there. acos, whose result is not negative, puts no sign back.
+// result with `xor_sign`, rounded down, up or to nearest. So do cbrt rounded to nearest,
+// asin's first stage (stage 0, `fast_asin_dir0`) rounded down or up, and stage 0 of atan2, with
+// y in place of x, in all three. cbrt rounded down or up keeps `if x < 0.0 { -r } else { r }`,
+// row 167's form: built for Haswell, that is a blend with no jump. asin's second stage and asin
+// to nearest keep that form as well, and the first and second stages of atan2 the same with y in
+// place of x, though built for Haswell it is a jump on the sign there rounded down or up, and a
+// blend with no jump to nearest: the comment above `fast_atan_dir` in atan.rs gives the counts
+// with `xor_sign` there. acos, whose result is not negative, puts no sign back.
 //
 // A fast path computes a scaled result y = f(x) 2^-e, for an integer e in [-1021, 1022], as an
 // unevaluated sum h + l of two `f64`s with h = RN(h + l), 1/2 < h < 2, and a proved bound
@@ -148,7 +150,7 @@ pub(crate) fn fast_enabled() -> bool {
 
 // Records that a rounding test passed if `passed`, and that it failed otherwise.
 #[cfg(test)]
-fn record_fast(passed: bool) {
+pub(super) fn record_fast(passed: bool) {
     FAST.with(|f| {
         let (enabled, p, q) = f.get();
         f.set((enabled, p + passed as usize, q + !passed as usize));

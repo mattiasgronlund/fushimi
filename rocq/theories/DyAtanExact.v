@@ -209,8 +209,10 @@ destruct (dte_zero y Fy Py) as (s & ->).
 destruct Hz as [Hz | ->]; [contradiction |].
 assert (Sx : Bsign x = false)
   by (destruct (Bsign x) eqn:S; [apply atn_sign_true in S; lra | reflexivity]).
-(* [y = ±0] and [x > 0]: the rule for [y = 0] returns [y]. *)
-unfold DyadicAtan.atan2_dir_with.
+(* [y = ±0] and [x > 0]: stage 0 does not take [y], and the rule for [y =
+   0] returns [y]. *)
+rewrite atan2_dir_rest_eq by (intros (_ & _ & Y0 & _); exact (Y0 eq_refl)).
+unfold DyadicAtan.atan2_dir_rest_with.
 rewrite (fin_not_nan x Fx), Sx.
 destruct s; vm_compute; reflexivity.
 Qed.

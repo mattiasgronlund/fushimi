@@ -1,6 +1,6 @@
 (** The accurate stage of atan2 ([src/dyadic/atan/acc_atan2.rs]), which
     the drivers of [src/dyadic/atan.rs] try after the fast path and before
-    [ziv] and [ziv_near] ([DyadicAtan.fast_acc_atan2_dir] and
+    [ziv] and [ziv_near] ([DyadicAtan.fast_acc_atan2_dir2] and
     [DyadicAtan.acc_ziv_atan2_near_with]): bounds on atan2(y, x) at 2^-190
     as [AccAtan.v] gives for atan, but from an exact quotient of 256 bits
     and a polynomial of 13 terms, written exactly as [Dyadic<3>]s
@@ -40,10 +40,13 @@
     [acc_atan2_near_some], that neither panics. [fast_acc_atan2_dir_correct]
     and [fast_acc_atan2_dir_some] take those of [acc_atan2_dir], the first
     with [FastAtan.fast_atan2_dir_correct], to the fast path and the stage
-    together, for the drivers in the directions ([DyAtan.v],
-    [DyAtanSome.v]). The driver to nearest runs the stage apart from the
-    fast path ([DyadicAtan.acc_ziv_atan2_near_with]), so its proofs
-    ([DyAtanNear.v], [DyAtanSome.v]) take [acc_atan2_near_correct] and
+    together, and [fast_acc_atan2_dir2_correct] and
+    [fast_acc_atan2_dir2_some] to the second stage of the fast path and
+    the stage, which run where the rounding test of stage 0 fails, for the
+    drivers in the directions ([DyAtan.v], [DyAtanSome.v]). The driver to
+    nearest runs the stage apart from the fast path
+    ([DyadicAtan.acc_ziv_atan2_near_with]), so its proofs ([DyAtanNear.v],
+    [DyAtanSome.v]) take [acc_atan2_near_correct] and
     [acc_atan2_near_some] themselves.
 
     [Assumptions.v] prints the lemmas of this file that
@@ -626,8 +629,47 @@ Qed.
 
 (** ** The fast path and the stage *)
 
+(** The second stage of the fast path alone, which the drivers call where
+    the rounding test of stage 0 fails ([DyadicAtan.atan2_dir_with]).
+    [FastAtan.fast_atan2_dir_correct] is of both stages. *)
+Local Lemma fast_atan2_dir2_correct :
+  forall fma y x up v,
+  is_finite y = true -> is_finite x = true -> B2R y <> 0 -> B2R x <> 0 ->
+  DyadicAtan.fast_atan2_dir2 fma y x up = Some v ->
+  rounds up (Ratan2 (B2R y) (B2R x)) v.
+Proof.
+intros fma y x up v Fy Fx Hy Hx H.
+rewrite <- (FastAtan.atan2_args y x Hy).
+exact (FastAtan.signed_dir _ _ (lt y zero) up v (FastAtan.atan2_res fma y x Fy Fx Hy Hx) H).
+Qed.
+
+(** A result of [fast_acc_atan2_dir2] is the rounding of atan2(y, x): from
+    the second stage of the fast path, or from the accurate stage. *)
+Lemma fast_acc_atan2_dir2_correct :
+  forall fma y x up v,
+  is_finite y = true -> is_finite x = true -> B2R y <> 0 -> B2R x <> 0 ->
+  DyadicAtan.fast_acc_atan2_dir2 fma y x up = Some (Some v) ->
+  rounds up (Ratan2 (B2R y) (B2R x)) v.
+Proof.
+intros fma y x up v Fy Fx Hy Hx H.
+unfold DyadicAtan.fast_acc_atan2_dir2 in H.
+destruct (DyadicAtan.fast_atan2_dir2 fma y x up) as [w |] eqn:E2.
+- apply some_eq, some_eq in H. subst w.
+  exact (fast_atan2_dir2_correct fma y x up v Fy Fx Hy Hx E2).
+- exact (acc_atan2_dir_correct y x up v H).
+Qed.
+
+(** It does not panic. *)
+Lemma fast_acc_atan2_dir2_some :
+  forall fma y x up, DyadicAtan.fast_acc_atan2_dir2 fma y x up <> None.
+Proof.
+intros fma y x up. unfold DyadicAtan.fast_acc_atan2_dir2.
+destruct (DyadicAtan.fast_atan2_dir2 fma y x up); cbv beta iota; [discriminate |].
+exact (acc_atan2_dir_some y x up).
+Qed.
+
 (** A result of [fast_acc_atan2_dir] is the rounding of atan2(y, x): from
-    the fast path as [fast_atan2_dir] gives it, or from the stage. *)
+    the first stage of the fast path, or from [fast_acc_atan2_dir2]. *)
 Lemma fast_acc_atan2_dir_correct :
   forall fma y x up v,
   is_finite y = true -> is_finite x = true -> B2R y <> 0 -> B2R x <> 0 ->
@@ -640,11 +682,7 @@ destruct (DyadicAtan.fast_atan2_dir1 fma y x up) as [r |] eqn:E1.
 - apply some_eq in H. subst r.
   apply (FastAtan.fast_atan2_dir_correct fma y x up v Fy Fx Hy Hx).
   unfold DyadicAtan.fast_atan2_dir. rewrite E1. reflexivity.
-- destruct (DyadicAtan.fast_atan2_dir2 fma y x up) as [w |] eqn:E2.
-  + apply some_eq, some_eq in H. subst w.
-    apply (FastAtan.fast_atan2_dir_correct fma y x up v Fy Fx Hy Hx).
-    unfold DyadicAtan.fast_atan2_dir. rewrite E1. exact E2.
-  + exact (acc_atan2_dir_correct y x up v H).
+- exact (fast_acc_atan2_dir2_correct fma y x up v Fy Fx Hy Hx H).
 Qed.
 
 (** It does not panic. *)
@@ -653,6 +691,5 @@ Lemma fast_acc_atan2_dir_some :
 Proof.
 intros fma y x up. unfold DyadicAtan.fast_acc_atan2_dir.
 destruct (DyadicAtan.fast_atan2_dir1 fma y x up); cbv beta iota; [discriminate |].
-destruct (DyadicAtan.fast_atan2_dir2 fma y x up); cbv beta iota; [discriminate |].
-exact (acc_atan2_dir_some y x up).
+exact (fast_acc_atan2_dir2_some fma y x up).
 Qed.

@@ -1180,18 +1180,18 @@ fn check2_fast(y: f64, x: f64) {
 }
 
 // The function `i` gives the same `f64`s at x, in both directions and to nearest, with every
-// stage of the fast paths, without stage 0 of asin and acos (`set_asin_stage0`), where their
+// stage of the fast paths, without stage 0 of asin and acos (`set_inv_trig_stage0`), where their
 // second stages answer, and without the first stages of atan and atan2 either
 // (`set_atan_stage1`), where the second stages answer for those too, and `check_fast` holds,
 // which compares them with the kernel and with MPFR.
 fn check_stages(i: usize, x: f64) {
     let all = roundings(i, x);
-    set_asin_stage0(false);
+    set_inv_trig_stage0(false);
     let first = roundings(i, x);
     set_atan_stage1(false);
     let second = roundings(i, x);
     set_atan_stage1(true);
-    set_asin_stage0(true);
+    set_inv_trig_stage0(true);
     assert!(
         all == first,
         "{}({:e}): {:?} with every stage != {:?} without stage 0",
@@ -1211,12 +1211,24 @@ fn check_stages(i: usize, x: f64) {
     check_fast(i, x);
 }
 
-// The same for atan2 at (y, x), with `check2_fast`.
+// The same for atan2 at (y, x), with `check2_fast`. Without its stage 0, atan2 takes its rules and
+// its first stage.
 fn check2_stages(y: f64, x: f64) {
+    let all = roundings2(y, x);
+    set_inv_trig_stage0(false);
     let first = roundings2(y, x);
     set_atan_stage1(false);
     let second = roundings2(y, x);
     set_atan_stage1(true);
+    set_inv_trig_stage0(true);
+    assert!(
+        all == first,
+        "atan2({:e}, {:e}): {:?} with every stage != {:?} without stage 0",
+        y,
+        x,
+        all.map(f64::from_bits),
+        first.map(f64::from_bits)
+    );
     assert!(
         first == second,
         "atan2({:e}, {:e}): {:?} with the first stage != {:?} without it",
@@ -1270,10 +1282,11 @@ fn random_args2(rng: &mut Rng, n: u32) -> (f64, f64) {
 // atan, asin, acos and atan2 give the same `f64`s, in both directions and to nearest, with the
 // fast path as with it disabled, and agree with MPFR, on random arguments of any exponent and of
 // a moderate magnitude (`random_arg`, `random_args2`), and most of their rounding tests pass.
-// asin and acos take their arguments twice: with every stage, and without stage 0
-// (`set_asin_stage0`), where the counts are taken, so that they are those of the first and second
-// stages of atan and of the second stages of asin and acos. The tests of stage 0 fail more often,
-// which `stage0_pass_rates` counts.
+// asin, acos and atan2 take their arguments twice: with every stage, and without stage 0
+// (`set_inv_trig_stage0`), where the counts are taken, so that they are those of the first and
+// second stages of atan and atan2 and of the second stages of asin and acos. The tests of stage 0
+// are counted by `stage0_pass_rates`, for asin and acos, where they fail more often, and by
+// `atan2_stage0_pass_rates`.
 #[test]
 fn fast_path_agrees_with_kernel() {
     let mut rng = Rng(91);
@@ -1284,23 +1297,28 @@ fn fast_path_agrees_with_kernel() {
                 check_fast(i, x);
             }
         }
-        set_asin_stage0(false);
+        set_inv_trig_stage0(false);
         reset_fast_counts();
         for &x in &args {
             check_fast(i, x);
         }
-        set_asin_stage0(true);
+        set_inv_trig_stage0(true);
         let (passed, failed) = fast_counts();
         assert!(
             passed > 100 * failed,
             "{name}: {passed} passed, {failed} failed"
         );
     }
-    reset_fast_counts();
-    for n in 0..3000 {
-        let (y, x) = random_args2(&mut rng, n);
+    let args: Vec<(f64, f64)> = (0..3000).map(|n| random_args2(&mut rng, n)).collect();
+    for &(y, x) in &args {
         check2_fast(y, x);
     }
+    set_inv_trig_stage0(false);
+    reset_fast_counts();
+    for &(y, x) in &args {
+        check2_fast(y, x);
+    }
+    set_inv_trig_stage0(true);
     let (passed, failed) = fast_counts();
     assert!(
         passed > 100 * failed,
@@ -1308,14 +1326,14 @@ fn fast_path_agrees_with_kernel() {
     );
 }
 
-// The second stages of the fast paths, which the first stages of atan and atan2 leave where their
-// rounding tests fail or `fast_atan1` returns `None`, and stage 0 of asin and acos where its
-// tests fail, give the same `f64`s as the kernel where the first stages (`set_atan_stage1`) and
-// stage 0 (`set_asin_stage0`) are disabled.
+// The second stages of the fast paths, which take the calls that the first stages of atan and
+// atan2 leave, where their rounding tests fail or `fast_atan1` returns `None`, and those at which
+// the tests of stage 0 of asin, acos and atan2 fail, give the same `f64`s as the kernel where the
+// first stages (`set_atan_stage1`) and stage 0 (`set_inv_trig_stage0`) are disabled.
 #[test]
 fn fast_stage2_agrees_with_kernel() {
     let mut rng = Rng(110);
-    set_asin_stage0(false);
+    set_inv_trig_stage0(false);
     set_atan_stage1(false);
     for n in 0..300 {
         let u = rng.below(1 << 53) as f64 / (1u64 << 52) as f64 - 1.0;
@@ -1327,7 +1345,7 @@ fn fast_stage2_agrees_with_kernel() {
         }
     }
     set_atan_stage1(true);
-    set_asin_stage0(true);
+    set_inv_trig_stage0(true);
 }
 
 // The function `i` of `FUNCTIONS` at x, toward -∞, toward +∞ and to nearest, by the bodies of
@@ -1441,17 +1459,19 @@ fn tiny_quotient_args(rng: &mut Rng, n: u32) -> (f64, f64) {
 // and as in `fast_range_random` (`BRANCHES` and `BRANCHES2`), on atan2 at quotients below
 // 2^-1021 (`tiny_quotient_args`), and on `SPECIAL` and its pairs, `HARD_CASES`, `HARD_CASES2`
 // and `regressions()`. It checks them all three times: with every stage of the fast paths,
-// without stage 0 of asin and acos (`set_asin_stage0`), where their second stages answer, and
-// without the first stages of atan and atan2 either (`set_atan_stage1`), where the second stages
-// answer for those too, that of `fast_acc_atan2_dir2` among them. `rocq/theories/FastAtan.v` and
-// `rocq/theories/FastAsin.v` prove it of the fast paths as `Model.v` transcribes them
-// (`fast_atan_dir_fma`, `fast_asin_dir_fma` and the others), on the arguments that their
-// hypotheses allow; this test checks the code as compiled, where the entries call the copy built
-// with the target feature `fma` in a build with the dispatch, on a CPU that has it.
+// without stage 0 of asin, acos and atan2 (`set_inv_trig_stage0`), where the second stages of asin
+// and acos and the first stage of atan2 answer, and without the first stages of atan and atan2
+// either (`set_atan_stage1`), where the second stages answer for those too, that of
+// `fast_acc_atan2_dir2` among them. `rocq/theories/FastAtan.v`, `rocq/theories/FastAtan2Row.v`
+// and `rocq/theories/FastAsin.v` prove it of the fast paths as `Model.v` transcribes them
+// (`fast_atan_dir_fma`, `fast_atan2_dir0_fma`, `fast_asin_dir_fma` and the others), on the
+// arguments that their hypotheses allow; this test checks the code as compiled, where the entries
+// call the copy built with the target feature `fma` in a build with the dispatch, on a CPU that
+// has it.
 #[test]
 fn copies_agree() {
     for (stage0, stage1) in [(true, true), (false, true), (false, false)] {
-        set_asin_stage0(stage0);
+        set_inv_trig_stage0(stage0);
         set_atan_stage1(stage1);
         // The same arguments in every pass.
         let mut rng = Rng(920);
@@ -1510,7 +1530,7 @@ fn copies_agree() {
         }
     }
     set_atan_stage1(true);
-    set_asin_stage0(true);
+    set_inv_trig_stage0(true);
 }
 
 // The branches of the fast paths of atan, asin and acos, as (function, a, b) for the arguments x
@@ -1584,11 +1604,11 @@ fn at_quotient(rng: &mut Rng, swap: bool, neg: bool, q: f64) -> (f64, f64) {
 // atan, asin, acos and atan2 on random arguments of each branch of their fast paths (`BRANCHES`
 // and `BRANCHES2`), half uniform over the branch and half of any exponent in it, with either
 // sign, against MPFR. Most of the rounding tests pass in each branch. The branches are those of
-// the first and second stages, so stage 0 of asin and acos is disabled (`set_asin_stage0`), as
-// in `fast_path_agrees_with_kernel`.
+// the first and second stages, so stage 0 of asin, acos and atan2 is disabled
+// (`set_inv_trig_stage0`), as in `fast_path_agrees_with_kernel`.
 #[test]
 fn fast_range_random() {
-    set_asin_stage0(false);
+    set_inv_trig_stage0(false);
     let mut rng = Rng(911);
     for (i, a, b) in BRANCHES {
         reset_fast_counts();
@@ -1615,11 +1635,11 @@ fn fast_range_random() {
             "atan2 on {branch:?}: {passed} passed, {failed} failed"
         );
     }
-    set_asin_stage0(true);
+    set_inv_trig_stage0(true);
 }
 
 // atan, asin, acos and atan2 give the same `f64`s with the first stages of their fast paths, and
-// stage 0 of asin and acos, as with them disabled, and as with the fast paths disabled, and
+// stage 0 of asin, acos and atan2, as with them disabled, and as with the fast paths disabled, and
 // agree with MPFR (`check_stages`, `check2_stages`), on random arguments of each branch of their
 // fast paths (`BRANCHES` and `BRANCHES2`), half uniform over the branch and half of any exponent
 // in it, with either sign, as in `fast_range_random`, and of each set of `COUNT_SETS` and
@@ -1697,8 +1717,8 @@ fn fast_parts0(i: usize, x: f64) -> Option<(f64, f64, i64, f64)> {
 
 // atan, asin, acos and atan2 next to the edges of the table, of its index, of the reductions and
 // of the ranges of their fast paths, both signs of each, where they give the same `f64`s with the
-// first stages of the fast paths, and stage 0 of asin and acos, as with them disabled, with the
-// fast path as with it disabled, and as MPFR (`check_stages`, `check2_stages`):
+// first stages of the fast paths, and stage 0 of asin, acos and atan2, as with them disabled, with
+// the fast path as with it disabled, and as MPFR (`check_stages`, `check2_stages`):
 // - atan at the points j/64 of the table, at the ties (2j + 1)/128 of its index, and at their
 //   inverses, which π/2 - atan(1 / t) takes, and the 2 `f64`s on each side of them;
 // - asin and acos at the t at which t / √(1 - t^2) or √(1 - t^2) / t is one of those points, as
@@ -2293,7 +2313,8 @@ const MODES: [&str; 3] = ["rd", "ru", "rn"];
 // on each of their sets of `COUNT_SETS` and on each set of `COUNT_SETS2` in each rounding. The
 // test prints, for each set and rounding, how many calls took a rounding test and how many of
 // those the first stage answered. asin and acos have stage 0 in place of a first stage, which
-// `stage0_pass_rates` counts.
+// `stage0_pass_rates` counts. atan2 has both, so its stage 0, which `atan2_stage0_pass_rates`
+// counts, is disabled here (`set_inv_trig_stage0`).
 #[test]
 fn first_stage_pass_rates() {
     let mut rng = Rng(1101);
@@ -2319,6 +2340,7 @@ fn first_stage_pass_rates() {
             tally.check(&format!("{name} {set} {mode_name}"));
         }
     }
+    set_inv_trig_stage0(false);
     for set in COUNT_SETS2 {
         let args: Vec<(f64, f64)> = (0..3000).map(|_| count_args2(&mut rng, set)).collect();
         for (mode, mode_name) in MODES.into_iter().enumerate() {
@@ -2336,6 +2358,239 @@ fn first_stage_pass_rates() {
             }
             tally.check(&format!("atan2 {set} {mode_name}"));
         }
+    }
+    set_inv_trig_stage0(true);
+}
+
+// The sets of `atan2_stage0_pass_rates`: `cal` as in `COUNT_SETS2`, `100` with y and x uniform in
+// [-100, 100), and `ratio` with x of an exponent in [-100, 99] and |y / x| in about
+// [2^-26, 2^26), of an exponent uniform in [-26, 25], with random signs.
+const STAGE0_SETS2: [&str; 3] = ["cal", "100", "ratio"];
+
+// A random (y, x) in the set `name` of `STAGE0_SETS2`.
+fn stage0_set_args2(rng: &mut Rng, name: &str) -> (f64, f64) {
+    let unit = |rng: &mut Rng| rng.below(1 << 53) as f64 / (1u64 << 53) as f64;
+    match name {
+        "cal" => count_args2(rng, name),
+        "100" => (-100.0 + 200.0 * unit(rng), -100.0 + 200.0 * unit(rng)),
+        "ratio" => {
+            let x = random_sign(rng) * log_uniform(rng, -100, 99);
+            (random_sign(rng) * x * log_uniform(rng, -26, 25), x)
+        }
+        _ => unreachable!(),
+    }
+}
+
+// Stage 0 of atan2 answers at least 99% of the calls that `row_range` takes on each set of
+// `STAGE0_SETS2`, in each rounding. Every such call takes its rounding test first: it returns
+// after that test alone iff `fast_atan2_dir0` or `fast_atan2_near0` gives a result there, and
+// after a failed one takes only the test of the second stage, not that of the first, so at most 2
+// tests in all. The test prints, for each set and rounding, how many calls took the test of stage
+// 0 and how many passed.
+#[test]
+fn atan2_stage0_pass_rates() {
+    let mut rng = Rng(2181);
+    for set in STAGE0_SETS2 {
+        let args: Vec<(f64, f64)> = (0..20_000)
+            .map(|_| stage0_set_args2(&mut rng, set))
+            .collect();
+        for (mode, mode_name) in MODES.into_iter().enumerate() {
+            let (mut tested, mut answered) = (0, 0);
+            for &(y, x) in &args {
+                reset_fast_counts();
+                let stage0 = match mode {
+                    0 => fast_atan2_dir0::<HAS_FMA>(y, x, false),
+                    1 => fast_atan2_dir0::<HAS_FMA>(y, x, true),
+                    _ => fast_atan2_near0::<HAS_FMA>(y, x),
+                };
+                let what = format!("atan2({y:e}, {x:e}) {mode_name}");
+                let in_range = row_range(y.abs(), x.abs());
+                assert_eq!(stage0.is_some(), in_range, "{what}: stage 0 took the call");
+                let Some(stage0) = stage0 else { continue };
+                let first = (usize::from(stage0.is_some()), usize::from(stage0.is_none()));
+                assert_eq!(fast_counts(), first, "{what}: the tests of stage 0 alone");
+                reset_fast_counts();
+                match mode {
+                    0 => atan2(y, x, false),
+                    1 => atan2(y, x, true),
+                    _ => atan2_near(y, x),
+                };
+                let (passed, failed) = fast_counts();
+                assert!(
+                    if stage0.is_some() {
+                        (passed, failed) == (1, 0)
+                    } else {
+                        failed >= 1 && passed + failed == 2
+                    },
+                    "{what}: {passed} passed and {failed} failed tests, where stage 0 alone gave \
+                     {stage0:?}"
+                );
+                tested += 1;
+                answered += usize::from(stage0.is_some());
+            }
+            eprintln!(
+                "stage 0, atan2 {set} {mode_name}: {} calls, {tested} with its test, {answered} \
+                 answered ({:.2}%)",
+                args.len(),
+                100.0 * answered as f64 / tested as f64
+            );
+            assert!(
+                100 * tested >= 99 * args.len(),
+                "stage 0, atan2 {set} {mode_name}: it took {tested} of {} calls",
+                args.len()
+            );
+            assert!(
+                100 * answered >= 99 * tested,
+                "stage 0, atan2 {set} {mode_name}: {answered} of {tested} tests passed"
+            );
+        }
+    }
+}
+
+// Checks stage 0 of atan2 at (y, x), y and x with either sign, in range or not: atan2 gives the
+// same `f64`s, in both directions and to nearest, with stage 0 (`atan2_dir_with` and
+// `atan2_near_with`) as by the rules and the other stages alone (`atan2_dir_rest` and
+// `atan2_near_rest`), in the copies without an FMA and with one, and `check2_stages`, which
+// compares them with the kernel and with MPFR, and `check2_copies` hold.
+fn check2_stage0(y: f64, x: f64) {
+    fn rest<const FMA: bool>(y: f64, x: f64) -> [f64; 3] {
+        [
+            atan2_dir_rest::<FMA, false>(y, x),
+            atan2_dir_rest::<FMA, true>(y, x),
+            atan2_near_rest::<FMA>(y, x),
+        ]
+    }
+    let with = [bodies2::<false>(y, x), bodies2::<true>(y, x)];
+    let without = [rest::<false>(y, x), rest::<true>(y, x)];
+    let bits = |a: [[f64; 3]; 2]| a.map(|r| r.map(f64::to_bits));
+    assert!(
+        bits(with) == bits(without),
+        "atan2({y:e}, {x:e}): {with:?} with stage 0 != {without:?} without it"
+    );
+    check2_stages(y, x);
+    check2_copies(y, x);
+}
+
+// Whether 2^-256 <= a, b < 2^256 and 2^-27 < a / b < 2^27, as the comment on `row_range` says,
+// for a and b that are not negative, or NaN. The products are exact for a and b in the first
+// range.
+fn in_row_range(a: f64, b: f64) -> bool {
+    let range = pow2(-256)..pow2(256);
+    range.contains(&a) && range.contains(&b) && a * pow2(27) > b && b * pow2(27) > a
+}
+
+// A random (y, x) that `row_range` takes: the greater magnitude of any exponent in [-256, 255],
+// the quotient of the lesser by it of any exponent in [-27, -1], y or x the greater, and random
+// signs.
+fn row_args2(rng: &mut Rng) -> (f64, f64) {
+    loop {
+        let d = log_uniform(rng, -256, 255);
+        let n = d * log_uniform(rng, -27, -1);
+        let (y, x) = if rng.below(2) == 0 { (n, d) } else { (d, n) };
+        if in_row_range(y, x) {
+            return (random_sign(rng) * y, random_sign(rng) * x);
+        }
+    }
+}
+
+// The (y, x), y and x above 0, at the edges of the range of stage 0 of atan2, on both sides:
+// - |y| and |x| next to 2^-256 and 2^256, with each other, and each with the other at quotients
+//   from 2^-26 to 2^26;
+// - y / x at 2^±27 and next to it, for x a power of 2, where y / x is exact, and for others;
+// - |y| = |x|, and next to it.
+fn row_edges() -> Vec<(f64, f64)> {
+    let mut args = vec![];
+    let ends = [around(pow2(-256), 2), around(pow2(256), 2)].concat();
+    for &a in &ends {
+        args.extend(ends.iter().map(|&b| (a, b)));
+        for q in [pow2(-26), 0.3, 1.0, 2.7, pow2(26)] {
+            args.extend([(a, a * q), (a * q, a)]);
+        }
+    }
+    for d in [
+        1.0,
+        next_up(1.0),
+        1.5,
+        PI,
+        next_down(2.0),
+        pow2(-229),
+        pow2(-220),
+        pow2(228),
+        pow2(200),
+    ] {
+        for n in around(d * pow2(-27), 3) {
+            args.extend([(n, d), (d, n)]);
+        }
+        for n in around(d, 3) {
+            args.extend([(n, d), (d, n)]);
+        }
+    }
+    args
+}
+
+// `row_range` is what the comment on it says (`in_row_range`), at the edges of the range
+// (`row_edges`), at the pairs of the magnitudes of `SPECIAL`, at random arguments in the range
+// (`row_args2`), and at random ones of any exponent.
+#[test]
+fn row_range_is_its_definition() {
+    let check = |a: f64, b: f64| {
+        assert_eq!(
+            row_range(a, b),
+            in_row_range(a, b),
+            "row_range({a:e}, {b:e})"
+        );
+    };
+    let edges = row_edges();
+    assert!(edges.iter().any(|&(y, x)| row_range(y, x)));
+    assert!(edges.iter().any(|&(y, x)| !row_range(y, x)));
+    for (y, x) in edges {
+        check(y, x);
+    }
+    for y in SPECIAL {
+        for x in SPECIAL {
+            check(y, x);
+        }
+    }
+    let mut rng = Rng(2182);
+    for _ in 0..20_000 {
+        let (y, x) = row_args2(&mut rng);
+        assert!(row_range(y.abs(), x.abs()));
+        let a = log_uniform(&mut rng, -300, 300);
+        check(a, a * log_uniform(&mut rng, -30, 30));
+        check(a, log_uniform(&mut rng, -1074, 1023));
+    }
+}
+
+// Stage 0 of atan2 agrees with the path without it, with the kernel and with MPFR
+// (`check2_stage0`): on random arguments in its range (`row_args2`), at the edges of the range
+// (`row_edges`) and at quotients at the points i / 128 of `ATAN_ROW_TABLE`, at the ties
+// (2i + 1) / 256 of its index, and next to them, all three in every octant, and at
+// `HARD_CASES2`, with both signs of y.
+#[test]
+fn atan2_stage0_agrees() {
+    let mut rng = Rng(2183);
+    for _ in 0..10_000 {
+        let (y, x) = row_args2(&mut rng);
+        check2_stage0(y, x);
+    }
+    let mut args = row_edges();
+    for j in 1..=256 {
+        // j / 256 is a point for even j and a tie for odd j. It is exact at d = 256, and rounded
+        // at a random d.
+        let d = log_uniform(&mut rng, -200, 200);
+        for (n, d) in [(f64::from(j), 256.0), (f64::from(j) / 256.0 * d, d)] {
+            args.extend(around(n, 1).into_iter().map(|n| (n, d)));
+        }
+    }
+    for (n, d) in args {
+        for (sy, sx) in QUADRANTS {
+            check2_stage0(sy * n, sx * d);
+            check2_stage0(sy * d, sx * n);
+        }
+    }
+    for (y, x) in HARD_CASES2 {
+        check2_stage0(y, x);
+        check2_stage0(-y, x);
     }
 }
 
@@ -2671,6 +2926,31 @@ mod mpfr {
                 );
             }
             super::check2(y, x);
+        }
+    }
+
+    // Stage 0 of atan2 agrees with the path without it, with the kernel and with MPFR at
+    // `ATAN2_START_CASES` too (`check2_stage0`), in every quadrant: it takes the first two, whose
+    // rounding tests fail, and none of the others, whose |y / x| is below 2^-1021.
+    #[test]
+    fn atan2_stage0_start_cases() {
+        for (y, x, near, _) in ATAN2_START_CASES {
+            let taken = [
+                fast_atan2_dir0::<HAS_FMA>(y, x, false),
+                fast_atan2_dir0::<HAS_FMA>(y, x, true),
+                fast_atan2_near0::<HAS_FMA>(y, x),
+            ];
+            let tiny = (y / x).abs() < pow2(-1021);
+            for r in if near { &taken[2..] } else { &taken[..2] } {
+                assert_eq!(
+                    *r,
+                    if tiny { None } else { Some(None) },
+                    "stage 0 of atan2({y:e}, {x:e}), to nearest: {near}"
+                );
+            }
+            for (sy, sx) in QUADRANTS {
+                check2_stage0(sy * y, sx * x);
+            }
         }
     }
 
@@ -3046,6 +3326,250 @@ mod mpfr {
             asin_table_bound(&table) <= 11.0 * pow2(-68),
             "asin_table_bound"
         );
+    }
+
+    // `ATAN_ROW_TABLE` as the comment on it says, row i at c = i / 128: [k0, ..., k10] with
+    // k0 = RN(atan c), k1 = RN(atan c - k0), k2 = RN(b_0), k3 = RN(b_0 - k2) and
+    // k_(n + 3) = RN(b_n / (n + 1)) for n from 1 to 7, for the Taylor coefficients b_n at c of
+    // 1 / (1 + t^2), the derivative of atan: b_0 = 1 / (1 + c^2), b_1 = -2 c b_0 / (1 + c^2) and
+    // b_(n + 1) = -(2 c b_n + b_(n - 1)) / (1 + c^2), as (1 + t^2) Σ b_n (t - c)^n = 1. The b_n
+    // are exact, and atan c is by MPFR.
+    fn atan_rows() -> Vec<[u64; 11]> {
+        use rug::Rational;
+        let rn = |r: &Rational| Float::with_val(53, r).to_f64();
+        (0..=128u32)
+            .map(|i| {
+                let c = Rational::from((i, 128));
+                let s = Rational::from(&c * &c) + 1u32;
+                let c2 = Rational::from(&c * 2u32);
+                let mut b = vec![Rational::from(s.recip_ref())];
+                b.push(-Rational::from(&c2 * &b[0]) / &s);
+                for n in 1..7 {
+                    let t = Rational::from(&c2 * &b[n]) + &b[n - 1];
+                    b.push(-t / &s);
+                }
+                let mut v = Float::with_val(PREC, i) / 128u32;
+                v.atan_mut();
+                let k0 = v.to_f64();
+                let k1 = Float::with_val(PREC, &v - k0).to_f64();
+                let k2 = rn(&b[0]);
+                let k3 = rn(&(&b[0] - Rational::from_f64(k2).unwrap()));
+                let mut row = [0; 11];
+                for (e, k) in row.iter_mut().zip([k0, k1, k2, k3]) {
+                    *e = k.to_bits();
+                }
+                for (n, bn) in (1u32..).zip(&b[1..]) {
+                    row[n as usize + 3] = rn(&Rational::from(bn / (n + 1))).to_bits();
+                }
+                row
+            })
+            .collect()
+    }
+
+    // The text of `src/dyadic/atan/row_table.rs` with the rows `rows`, laid out as rustfmt lays
+    // it out.
+    fn atan_row_table_rs(rows: &[[u64; 11]]) -> String {
+        let mut s = String::from(
+            "// Generated by the test `write_atan_row_table` of `src/dyadic/atan/tests.rs`, as \
+             is\n\
+             // `rocq/theories/ModelAtanRowTable.v`, which transcribes it: change that test, \
+             not this file.\n\n",
+        );
+        s += &format!(
+            "/// The rows of stage 0 of atan2, for c = i / 128 with i from 0 to {}, each a row\n\
+             /// [k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10] of the bits of `f64`s, which\n\
+             /// `ModelAtanRowTable.v` transcribes as `Z`s: k0 + k1 is atan c and k2 + k3 is \
+             1 / (1 + c^2),\n\
+             /// both in double-double, and k_(n + 2), for n from 2 to 8, is the coefficient \
+             of h^n in the\n\
+             /// Taylor series of atan(c + h) at h = 0, each rounded to nearest. \
+             `rocq/theories/AtanRowTable.v`\n\
+             /// proves how close the rows are to these (`atan_row_table_ok`), and the test \
+             `atan_row_table`\n\
+             /// computes them again.\n\
+             pub(super) const ATAN_ROW_TABLE: [[u64; 11]; {}] = [\n",
+            rows.len() - 1,
+            rows.len()
+        );
+        for row in rows {
+            s += "    [\n";
+            for b in row {
+                s += &format!("        {b:#018x},\n");
+            }
+            s += "    ],\n";
+        }
+        s + "];\n"
+    }
+
+    // The text of `rocq/theories/ModelAtanRowTable.v` with the rows `rows`.
+    fn model_atan_row_table_v(rows: &[[u64; 11]]) -> String {
+        let mut s = format!(
+            "(** Generated by the test [write_atan_row_table] of [src/dyadic/atan/tests.rs],\n    \
+             as is [src/dyadic/atan/row_table.rs]: change that test, not this file.\n    \
+             The test [atan_row_table_in_rocq] checks that this file transcribes\n    \
+             [ATAN_ROW_TABLE] of [row_table.rs], the rows of stage 0 of atan2 at\n    \
+             i / 128 for i from 0 to {}, each row\n    \
+             [[k0; k1; k2; k3; k4; k5; k6; k7; k8; k9; k10]] a list of 11. [Model.v]\n    \
+             reads it as [DyadicAtan.ATAN_ROW_TABLE]. *)\n\n\
+             From Stdlib Require Import ZArith List.\n\
+             Import ListNotations.\n\
+             Open Scope Z_scope.\n\n\
+             Definition ATAN_ROW_TABLE : list (list Z) := [",
+            rows.len() - 1
+        );
+        for (i, row) in rows.iter().enumerate() {
+            let k = row.map(|b| format!("{b:#018x}"));
+            let end = if i + 1 == rows.len() { "]]." } else { "];" };
+            s += &format!(
+                "\n  [{};\n   {};\n   {}{end}",
+                k[..4].join("; "),
+                k[4..8].join("; "),
+                k[8..].join("; ")
+            );
+        }
+        s + "\n"
+    }
+
+    // `rocq/theories/ModelAtanRowTable.v`, which the proofs read the rows of `ATAN_ROW_TABLE`
+    // from, is what `model_atan_row_table_v` makes of them, unless it is missing, as in
+    // `asin_table_in_rocq`.
+    #[test]
+    fn atan_row_table_in_rocq() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/rocq/theories/ModelAtanRowTable.v"
+        );
+        let Ok(file) = std::fs::read_to_string(path) else {
+            return;
+        };
+        assert!(
+            file == model_atan_row_table_v(&ATAN_ROW_TABLE),
+            "rocq/theories/ModelAtanRowTable.v does not transcribe `ATAN_ROW_TABLE`: run the \
+             test `write_atan_row_table`"
+        );
+    }
+
+    // `ATAN_ROW_TABLE` is what the comment on it says (`atan_rows`), entry by entry, and
+    // `src/dyadic/atan/row_table.rs` is what `atan_row_table_rs` makes of the rows.
+    #[test]
+    fn atan_row_table() {
+        let rows = atan_rows();
+        assert_eq!(rows.len(), ATAN_ROW_TABLE.len());
+        for (i, (row, want)) in ATAN_ROW_TABLE.iter().zip(&rows).enumerate() {
+            assert_eq!(row, want, "ATAN_ROW_TABLE[{i}]");
+        }
+        let root = env!("CARGO_MANIFEST_DIR");
+        let rs = std::fs::read_to_string(format!("{root}/src/dyadic/atan/row_table.rs")).unwrap();
+        assert!(
+            rs == atan_row_table_rs(&rows),
+            "src/dyadic/atan/row_table.rs is not what `write_atan_row_table` writes"
+        );
+    }
+
+    // Writes `src/dyadic/atan/row_table.rs` and `rocq/theories/ModelAtanRowTable.v` with the
+    // rows of `atan_rows`. Run by hand, with `--ignored`.
+    #[test]
+    #[ignore]
+    fn write_atan_row_table() {
+        let rows = atan_rows();
+        let root = env!("CARGO_MANIFEST_DIR");
+        std::fs::write(
+            format!("{root}/src/dyadic/atan/row_table.rs"),
+            atan_row_table_rs(&rows),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{root}/rocq/theories/ModelAtanRowTable.v"),
+            model_atan_row_table_v(&rows),
+        )
+        .unwrap();
+    }
+
+    // The angles of stage 0 of atan2 are within the bounds of the proofs, against MPFR, on every
+    // row of `ATAN_ROW_TABLE`: the pair of `atan_row` from `row_quot`, for n and d in the range
+    // of `row_range` with n <= d, within 21/16 2^-64 of atan(n / d) relatively (`atan_row_correct`
+    // in `rocq/theories/AtanRow.v`), and that of `fast_atan2_pos0` within 175/128 2^-64 h of the
+    // angle in each octant (`row_octant_correct` in `rocq/theories/AtanRowLast.v`), with and
+    // without an FMA alike. For row i they are at quotients next to i / 128 and to both ends
+    // (2i ± 1) / 256 of the row, from 2^-27 up to 1, and at random ones in the row, and for the
+    // row 0 of any exponent, with a random d of any exponent from -229 to 255, so that n = q d is
+    // in range too. The test prints the greatest errors.
+    #[test]
+    fn atan_row_bound() {
+        let mut rng = Rng(2184);
+        let pio2 = Float::with_val(PREC, Constant::Pi) / 2u32;
+        let (mut max, mut max_octant) = (0.0f64, 0.0f64);
+        for i in 0..=128 {
+            let c = f64::from(i) / 128.0;
+            let (lo, hi) = (
+                (c - 1.0 / 256.0).max(next_up(pow2(-27))),
+                (c + 1.0 / 256.0).min(1.0),
+            );
+            let mut qs = vec![lo, hi, c.max(lo)];
+            for _ in 0..100 {
+                qs.push(in_range(&mut rng, lo, hi, false));
+                if i == 0 {
+                    qs.push(in_range(&mut rng, lo, hi, true));
+                }
+            }
+            for q in qs {
+                let d = log_uniform(&mut rng, -229, 255);
+                for n in around(q * d, 1) {
+                    if n > d || !row_range(n, d) {
+                        continue;
+                    }
+                    let pair = |fma: bool| {
+                        if fma {
+                            let (q, ql) = row_quot::<true>(n, d);
+                            atan_row::<true>(q, ql)
+                        } else {
+                            let (q, ql) = row_quot::<false>(n, d);
+                            atan_row::<false>(q, ql)
+                        }
+                    };
+                    let bits = |(h, l): (f64, f64)| (h.to_bits(), l.to_bits());
+                    let (rh, rl) = pair(false);
+                    assert_eq!(
+                        bits((rh, rl)),
+                        bits(pair(true)),
+                        "atan_row at {n:e} / {d:e} with and without an FMA"
+                    );
+                    let mut v = Float::with_val(PREC, n) / d;
+                    v.atan_mut();
+                    let err = Float::with_val(PREC, Float::with_val(PREC, &v - rh) - rl).abs();
+                    let e = (err / &v * pow2(64)).to_f64();
+                    assert!(e <= 21.0 / 16.0, "atan_row at {n:e} / {d:e}: {e} 2^-64");
+                    max = max.max(e);
+
+                    for (swap, neg) in [(false, false), (false, true), (true, false), (true, true)]
+                    {
+                        let (y, x) = if swap { (d, n) } else { (n, d) };
+                        let x = if neg { -x } else { x };
+                        let (h, l) = fast_atan2_pos0::<false>(y, x).unwrap();
+                        assert_eq!(
+                            bits((h, l)),
+                            bits(fast_atan2_pos0::<true>(y, x).unwrap()),
+                            "fast_atan2_pos0({y:e}, {x:e}) with and without an FMA"
+                        );
+                        assert!(h == h + l, "fast_atan2_pos0({y:e}, {x:e}): ({h:e}, {l:e})");
+                        let v = match (swap, neg) {
+                            (false, false) => v.clone(),
+                            (false, true) => Float::with_val(PREC, &pio2 * 2u32) - &v,
+                            (true, false) => Float::with_val(PREC, &pio2 - &v),
+                            (true, true) => Float::with_val(PREC, &pio2 + &v),
+                        };
+                        let err = Float::with_val(PREC, Float::with_val(PREC, &v - h) - l).abs();
+                        let e = (err / h * pow2(64)).to_f64();
+                        assert!(
+                            e <= 175.0 / 128.0,
+                            "fast_atan2_pos0({y:e}, {x:e}): {e} 2^-64 h"
+                        );
+                        max_octant = max_octant.max(e);
+                    }
+                }
+            }
+        }
+        println!("atan_row: at most {max} 2^-64, fast_atan2_pos0: at most {max_octant} 2^-64 h");
     }
 
     // `fast_asin_poly` is within the 7 2^-64 of `fast_asin_poly_correct` in

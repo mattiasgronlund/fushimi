@@ -89,6 +89,7 @@ From Flocq Require IEEE754.Binary IEEE754.Bits.
 From Fushimi Require ModelTrigTable.
 From Fushimi Require ModelAsinTable.
 From Fushimi Require ModelAccAtanTable.
+From Fushimi Require ModelAtanRowTable.
 From Fushimi Require ModelPowTable.
 
 Open Scope Z_scope.
@@ -5311,6 +5312,140 @@ Definition fast_atan2_near1 (fma : bool) (y x : f64) : option (option f64) :=
   | None => None
   end.
 
+(** ** Stage 0 of atan2
+
+    It takes one division, before [fast_atan2_dir1] and [fast_atan2_near1].
+    [ATAN_ROW_TABLE] of [src/dyadic/atan/row_table.rs], for each c = i /
+    128 with [i] from 0 to 128 atan c, 1 / (1 + c^2) and the higher
+    Taylor coefficients of atan at c, each row [[k0; k1; ...; k10]] a
+    list of 11, in [ModelAtanRowTable.v], which a test of
+    [src/dyadic/atan/tests.rs] generates along with [row_table.rs] and
+    checks against it, and [f64::from_bits(ATAN_ROW_TABLE[i as
+    usize][k])] read as [atan_row_coef i k] for [k] from 0 to 10. The
+    defaults of [nth] are never taken: [i] is in [[0, 128]] for the [q]
+    of [atan_row] ([AtanRowQuot.row_index]). [AtanRowTable.v] proves how
+    close the rows are to what they stand for ([atan_row_table_ok]). *)
+Definition ATAN_ROW_TABLE : list (list Z) := ModelAtanRowTable.ATAN_ROW_TABLE.
+
+Definition atan_row_coef (i : Z) (k : nat) : f64 :=
+  from_bits (nth k (nth (Z.to_nat i) ATAN_ROW_TABLE nil) 0).
+
+(** [ROW_TEST], 3/2 2^-64. *)
+Definition row_test : f64 := from_bits 0x3bf8000000000000.
+
+(** [const ROW_BASE: [(f64, f64); 4]], as the bits of its [f64]s: 0, π/2,
+    π and π/2 in double-double, where [2.0 * h] and [2.0 * l] of [PIO2]
+    are exact. *)
+Definition ROW_BASE : list (Z * Z) := [
+  (0, 0);
+  PIO2;
+  (0x400921fb54442d18, 0x3ca1a62633145c07);
+  PIO2].
+
+(** [fn row_range(a: f64, b: f64) -> bool], where [wrapping_sub] and
+    [wrapping_add] of [u64]s are [-] and [+] mod 2^64, [|] is [Z.lor],
+    [27 << 52] is [27 * 2^52], and [(1023 - 256) << 52] is
+    [767 * 2^52]. *)
+Definition row_range (a b : f64) : bool :=
+  let k := (27 * 2^52)%Z in
+  let l := (767 * 2^52)%Z in
+  let a := to_bits a in
+  let b := to_bits b in
+  Z.eqb (Z.shiftr (Z.lor ((a - l) mod 2^64) ((b - l) mod 2^64)) 61) 0
+  && Z.ltb (((a - b) mod 2^64 + (k - 1)) mod 2^64) (2 * k - 1).
+
+(** [fn row_quot(n: f64, d: f64) -> (f64, f64)]. [AtanRowQuot.v] proves
+    it. *)
+Definition row_quot (fma : bool) (n d : f64) : f64 * f64 :=
+  let v := div DyadicExp.one d in
+  let q := mul n v in
+  let p := mul q d in
+  let pe := Generic.two_prod_err fma q d p in
+  (q, mul (sub (sub n p) pe) v).
+
+(** [fn atan_row(q: f64, ql: f64) -> (f64, f64)], where [128.0] and [1.0
+    / 128.0] are written with [from_bits], and [ks.to_bits() as i32 as
+    i64] is [DyadicExp.low_i32 (to_bits ks)]. [AtanRow.v] proves it. *)
+Definition atan_row (fma : bool) (q ql : f64) : f64 * f64 :=
+  let ks := add (mul q (from_bits 0x4060000000000000)) DyadicExp.shifter in
+  let c := mul (sub ks DyadicExp.shifter) (from_bits 0x3f80000000000000) in
+  let i := DyadicExp.low_i32 (to_bits ks) in
+  let k := atan_row_coef i in
+  let h := sub q c in
+  let p1 := mul h (k 2%nat) in
+  let e1 := Generic.two_prod_err fma h (k 2%nat) p1 in
+  let h2 := mul h h in
+  let tail :=
+    add (add (k 4%nat) (mul h (k 5%nat)))
+      (mul h2 (add (add (k 6%nat) (mul h (k 7%nat)))
+        (mul h2 (add (add (k 8%nat) (mul h (k 9%nat))) (mul h2 (k 10%nat)))))) in
+  let low :=
+    add (add e1 (add (mul h (k 3%nat)) (mul ql (k 2%nat))))
+      (mul h (add (mul h tail) (mul (k 4%nat) (add ql ql)))) in
+  let '(s, e) := Fast.fast_two_sum (k 0%nat) p1 in
+  Fast.fast_two_sum s (add e (add (k 1%nat) low)).
+
+(** [fn row_octant(swap: bool, neg: bool, rh: f64, rl: f64) -> (f64,
+    f64)], where [usize::from(swap) + 2 * usize::from(neg)] is below 4,
+    so that the default of [nth] is never taken, and [swap != neg] is
+    [xorb swap neg]. [AtanRowLast.v] proves it. *)
+Definition row_octant (swap neg : bool) (rh rl : f64) : f64 * f64 :=
+  let '(bh, bl) := nth (Z.to_nat (Z.b2z swap + 2 * Z.b2z neg)) ROW_BASE (0, 0) in
+  let flip := xorb swap neg in
+  let '(s, s0) := Fast.fast_two_sum (from_bits bh) (if flip then opp rh else rh) in
+  Fast.fast_two_sum s (add (add s0 (from_bits bl)) (if flip then opp rl else rl)).
+
+(** [fn row_round_dir(h: f64, l: f64, up: bool) -> Option<f64>] and [fn
+    row_round_near(h: f64, l: f64) -> Option<f64>], without the
+    statements under [#[cfg(test)]], and with the bits as in
+    [Fast.round_dir]. [AtanRowLast.v] proves them. *)
+Definition row_round_dir (h l : f64) (up : bool) : option f64 :=
+  if gt (fabs l) (mul h row_test)
+  then Some (from_bits (to_bits h + Z.b2z up - Z.shiftr (to_bits l) 63))
+  else None.
+
+Definition row_round_near (h l : f64) : option f64 :=
+  let t := mul h row_test in
+  let r := add h (add l t) in
+  if eq r (add h (sub l t)) then Some r else None.
+
+(** [fn fast_atan2_pos0(y: f64, x: f64) -> Option<(f64, f64)>], [fn
+    fast_atan2_dir0(y: f64, x: f64, up: bool) -> Option<Option<f64>>] and
+    [fn fast_atan2_near0(y: f64, x: f64) -> Option<Option<f64>>], without
+    the statements under [#[cfg(test)]], where [?] is the [match]. They
+    return [None] out of their range, and the other two [Some None] where
+    the rounding test fails. [FastAtan2Row.v] proves them. *)
+Definition fast_atan2_pos0 (fma : bool) (y x : f64) : option (f64 * f64) :=
+  let a := fabs y in
+  let b := fabs x in
+  if negb (row_range a b) then None
+  else
+    let swap := gt a b in
+    let '(n, d) := if swap then (b, a) else (a, b) in
+    let '(q, ql) := row_quot fma n d in
+    let '(rh, rl) := atan_row fma q ql in
+    Some (row_octant swap (lt x zero) rh rl).
+
+Definition fast_atan2_dir0 (fma : bool) (y x : f64) (up : bool) : option (option f64) :=
+  match fast_atan2_pos0 fma y x with
+  | Some (h, l) =>
+    Some (match row_round_dir h l (xorb up (lt y zero)) with
+          | Some r => Some (Fast.xor_sign r y)
+          | None => None
+          end)
+  | None => None
+  end.
+
+Definition fast_atan2_near0 (fma : bool) (y x : f64) : option (option f64) :=
+  match fast_atan2_pos0 fma y x with
+  | Some (h, l) =>
+    Some (match row_round_near h l with
+          | Some r => Some (Fast.xor_sign r y)
+          | None => None
+          end)
+  | None => None
+  end.
+
 (** [fn fast_asin_dir0(x: f64, up: bool) -> Option<f64>], the same for
     [acos], and [fn fast_asin_near0(x: f64) -> Option<f64>] and the
     other, as the first stages above, where [let (h, l, e, err) =
@@ -5930,7 +6065,7 @@ Definition acc_acos_near (x : f64) : option (option f64) :=
   round_near b.
 
 (** The accurate stage of [atan2] in [src/dyadic/atan/acc_atan2.rs], which
-    [fast_acc_atan2_dir] and [acc_ziv_atan2_near_with] below try after the
+    [fast_acc_atan2_dir2] and [acc_ziv_atan2_near_with] below try after the
     fast path and before [ziv] and [ziv_near]: that of [acc.rs] above with
     an exact quotient of 256 bits and a polynomial of 13 terms, the 9
     highest on [u128]s ([wide_q_high]) and the others on pairs, as the
@@ -6206,24 +6341,27 @@ Definition acc_atan2_dir (y x : f64) (up : bool) : option (option f64) :=
 Definition acc_atan2_near (y x : f64) : option (option f64) :=
   wide_round_near (acc_atan2_bounds y x).
 
-(** [fn fast_acc_atan2_dir(y: f64, x: f64, up: bool) -> Option<f64>] of
+(** [fn fast_acc_atan2_dir2(y: f64, x: f64, up: bool) -> Option<f64>] of
     [atan.rs], with [Some None] where it returns [None], and [None] where
-    it panics. It returns early with the [r] of the first stage's
-    [Some(r)], here [Some r], and otherwise calls
-    [fn fast_acc_atan2_dir2(y: f64, x: f64, up: bool) -> Option<f64>],
-    which is inline here: the inner [match], which returns the second
-    stage's [Some(r)] early, here [Some (Some v)], and otherwise what the
-    accurate stage returns. To nearest, [acc_ziv_atan2_near_with] below
-    runs that stage. [AccAtan2.v] proves [fast_acc_atan2_dir] with the
-    lemma of [fast_atan2_dir] for the fast path ([FastAtan.v]). *)
+    it panics. It returns the second stage's [Some(r)] early, here
+    [Some (Some v)], and otherwise what the accurate stage returns. To
+    nearest, [acc_ziv_atan2_near_with] below runs that stage. [AccAtan2.v]
+    proves it with the lemmas of [FastAtan.v] for the second stage. *)
+Definition fast_acc_atan2_dir2 (fma : bool) (y x : f64) (up : bool) : option (option f64) :=
+  match fast_atan2_dir2 fma y x up with
+  | Some v => Some (Some v)
+  | None => acc_atan2_dir y x up
+  end.
+
+(** [fn fast_acc_atan2_dir(y: f64, x: f64, up: bool) -> Option<f64>], as
+    [fast_acc_atan2_dir2], which it calls unless the first stage gives
+    [Some(r)], whose [r] it returns early, here [Some r]. [AccAtan2.v]
+    proves it with the lemma of [fast_atan2_dir] for the fast path
+    ([FastAtan.v]). *)
 Definition fast_acc_atan2_dir (fma : bool) (y x : f64) (up : bool) : option (option f64) :=
   match fast_atan2_dir1 fma y x up with
   | Some r => Some r
-  | None =>
-      match fast_atan2_dir2 fma y x up with
-      | Some v => Some (Some v)
-      | None => acc_atan2_dir y x up
-      end
+  | None => fast_acc_atan2_dir2 fma y x up
   end.
 
 (** The first level of [ziv] and [ziv_near] for [acos]: [fn acos_start(x:
@@ -6245,12 +6383,17 @@ Definition acos_start (x : f64) : nat := 1 + Nat.b2n (negb (eq x DyadicExp.one))
     [ziv_near]; then they try the accurate stage ([acc_atan_dir],
     [acc_atan2_dir] and the others above), and call [ziv] where it
     declines. [atan2] calls it at once, past that stage, where the first
-    stage of its fast path gives [Some None]. The fast path takes [FMA] as
-    an argument, which the entries of the file pick as in [DyadicExp] (the
-    section [Driver]), and the functions below pass [false]:
-    [FastAtan.fast_atan_dir_fma], [FastAsin.fast_asin_dir_fma] and the
-    others show that [true] gives the same result at every argument that
-    reaches it. The arm of the stage uses [AccAtan.v], [AccAtanAsin.v],
+    stage of its fast path gives [Some None]. For [atan2], these are the
+    steps of [atan2_dir_rest_with] and [atan2_near_rest_with]: before its
+    rules, [atan2] tries its stage 0, runs those steps where that stage
+    gives [None], and goes on to the second stage of the fast path where
+    it gives [Some None]. The fast path takes [FMA] as an argument, which
+    the entries of the file pick as in [DyadicExp] (the section
+    [Driver]), and the functions below pass [false]:
+    [FastAtan.fast_atan_dir_fma], [FastAsin.fast_asin_dir_fma],
+    [FastAtan2Row.fast_atan2_dir0_fma] and the others show that [true]
+    gives the same result at every argument that reaches it. The arm of
+    the accurate stage uses [AccAtan.v], [AccAtanAsin.v],
     [AccAtanAcos.v] and [AccAtan2.v] ([AccAtan.acc_atan_dir_correct] and
     the others).
 
@@ -6381,14 +6524,13 @@ Definition acos_dir_with (x : f64) (up : bool) : option f64 :=
     | None => acos_slow_dir_with x up
     end.
 
-(** [pub(crate) fn atan2(y: f64, x: f64, up: bool) -> f64], which calls
-    [atan2_dir::<true>(y, x)] if [up] and [atan2_dir::<false>(y, x)]
-    otherwise: this is the body of [fn atan2_dir<const UP: bool>(y: f64,
-    x: f64) -> f64] with [up] for [UP], where [x.is_sign_positive()] is
+(** [fn atan2_dir_rest<const FMA: bool, const UP: bool>(y: f64, x: f64)
+    -> f64], what [atan2_dir_with] below calls where stage 0 does not take
+    [y] and [x], with [up] for [UP], where [x.is_sign_positive()] is
     [negb (Bsign x)], as [x] is not NaN there, [y.is_infinite()] is [y ==
     f64::INFINITY || y == f64::NEG_INFINITY], and [0.0_f64.copysign(y)]
     is [copysign zero y]. *)
-Definition atan2_dir_with (y x : f64) (up : bool) : option f64 :=
+Definition atan2_dir_rest_with (y x : f64) (up : bool) : option f64 :=
   if is_nan y || is_nan x then Some B754_nan
   else if eq y zero then
     if negb (Bsign x) then Some y else pi_times_with (copysign DyadicExp.one y) up
@@ -6407,6 +6549,20 @@ Definition atan2_dir_with (y x : f64) (up : bool) : option f64 :=
         let* r := fast_acc_atan2_dir false y x up in
         match r with Some v => Some v | None => ziv (ev_atan2 y x) up 1 end
     end.
+
+(** [pub(crate) fn atan2(y: f64, x: f64, up: bool) -> f64], which calls
+    [atan2_dir::<true>(y, x)] if [up] and [atan2_dir::<false>(y, x)]
+    otherwise: this is [fn atan2_dir_with<const FMA: bool, const UP:
+    bool>(y: f64, x: f64) -> f64], the body of both, with [up] for
+    [UP]. *)
+Definition atan2_dir_with (y x : f64) (up : bool) : option f64 :=
+  match fast_atan2_dir0 false y x up with
+  | Some (Some r) => Some r
+  | Some None =>
+      let* r := fast_acc_atan2_dir2 false y x up in
+      match r with Some v => Some v | None => ziv (ev_atan2 y x) up 1 end
+  | None => atan2_dir_rest_with y x up
+  end.
 
 End Driver.
 
@@ -6493,15 +6649,15 @@ Definition atan2_fast_near_with (y x : f64) : option f64 :=
       end
   end.
 
-(** [pub(crate) fn atan2_near(y: f64, x: f64) -> f64], as
-    [atan2_dir_with], where the guard [if q.abs() < TINY_NEAR] of the arm
+(** [fn atan2_near_rest<const FMA: bool>(y: f64, x: f64) -> f64], as
+    [atan2_dir_rest_with], where the guard [if q.abs() < TINY_NEAR] of the arm
     [Some(q)] of [tiny_quotient] is the [if] of [Some q], and [_] is both
     other cases. For [x > 0], [midpoint_quotient] settles a quotient
     midway between two [f64]s below 2^-1021, and [tiny_quotient] an [f64]
     quotient below 2^-27 by the rule of [atan_near]; the other arguments
     go to [atan2_fast_near_with], the fast path, the accurate stage and
     then the loop. *)
-Definition atan2_near_with (y x : f64) : option f64 :=
+Definition atan2_near_rest_with (y x : f64) : option f64 :=
   if is_nan y || is_nan x then Some B754_nan
   else if eq y zero then
     if negb (Bsign x) then Some y else pi_times_near_with (copysign DyadicExp.one y)
@@ -6526,6 +6682,20 @@ Definition atan2_near_with (y x : f64) : option f64 :=
         end
     end
   else atan2_fast_near_with y x.
+
+(** [pub(crate) fn atan2_near(y: f64, x: f64) -> f64], with the body [fn
+    atan2_near_with<const FMA: bool>(y: f64, x: f64) -> f64], as
+    [atan2_dir_with]. *)
+Definition atan2_near_with (y x : f64) : option f64 :=
+  match fast_atan2_near0 false y x with
+  | Some (Some r) => Some r
+  | Some None =>
+      match fast_atan2_near2 false y x with
+      | Some r => Some r
+      | None => acc_ziv_atan2_near_with y x
+      end
+  | None => atan2_near_rest_with y x
+  end.
 
 End DriverNear.
 

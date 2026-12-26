@@ -7,7 +7,11 @@
     [AccAtan.v] for atan ([AccAtan.acc_atan_dir_correct]) and of
     [AccAtan2.v] for atan2 ([AccAtan2.fast_acc_atan2_dir_correct]), and the driver
     [ziv] where they decline, to the enclosures of [ev_atan_correct] and
-    [ev_atan2_correct].
+    [ev_atan2_correct]. [atan2_dir] tries stage 0 of [FastAtan2Row.v]
+    before its rules ([FastAtan2Row.fast_atan2_dir0_correct]), and goes on
+    to the stages after the first one where its rounding test fails; the
+    rest, [atan2_dir_rest_with], has its own lemmas
+    ([atan2_dir_rest_post] and [atan2_dir_rest_strict]).
     [atan_dir_post] and [atan2_dir_post] prove, for any driver [z] in
     place of [ziv] ([atan_dir_with z] and [atan2_dir_with z]) and any
     property [post] that holds of every correct rounding ([rounds_post]),
@@ -36,7 +40,7 @@ From Fushimi Require Import Model Mpfr Limbs Elementary LogReal AtanReal DyRound
   DyDriver DyGrow DyConst DyExpCore DyExpRules DyExp ExpReal DyHypRules DyLogRules DyLogCore
   DyLog DyLogHyp AtanSeries AtanIdent DyConstPi DyAtanTiny DyAtanCore MpfrRound FastAtan
   AtanPiConst.
-From Fushimi Require PiBounds PiTight AccAtan AccAtan2.
+From Fushimi Require PiBounds PiTight AccAtan AccAtan2 FastAtan2Row.
 
 Open Scope Z_scope.
 
@@ -508,19 +512,31 @@ assert (E : DyadicAtan.atan_dir_with ziv_strict (B754_infinity s) up =
 rewrite E. apply atn_pi_half_inf.
 Qed.
 
+(** Stage 0 takes no infinite, NaN or zero [y] or [x]
+    ([FastAtan2Row.fast_atan2_dir0_none]), so there [atan2_dir_with] is
+    [atan2_dir_rest_with]. *)
+Lemma atan2_dir_rest_eq :
+  forall z y x up,
+  ~ (is_finite y = true /\ is_finite x = true /\ B2R y <> 0 /\ B2R x <> 0)%R ->
+  DyadicAtan.atan2_dir_with z y x up = DyadicAtan.atan2_dir_rest_with z y x up.
+Proof.
+intros z y x up N. unfold DyadicAtan.atan2_dir_with.
+rewrite (FastAtan2Row.fast_atan2_dir0_none false y x up N). reflexivity.
+Qed.
+
 (** At [y = ±0] (so [x > 0]), [y] is [atan2 0 x = 0]; at [x = ±0],
     [π/2] of the sign of [y]; for [x > 0] and an exact tiny [y / x], the
     rule of [atan_tiny_rule]; and otherwise the fast path and the
     accurate stage ([AccAtan2.fast_acc_atan2_dir_correct]), and the loop
     where they decline. *)
-Lemma atan2_dir_post :
+Lemma atan2_dir_rest_post :
   forall z post, rounds_post post -> driver_post z post ->
   forall y x up v,
   is_finite y = true -> is_finite x = true -> (B2R y <> 0 \/ 0 < B2R x)%R ->
-  DyadicAtan.atan2_dir_with z y x up = Some v ->
+  DyadicAtan.atan2_dir_rest_with z y x up = Some v ->
   post up (Ratan2 (B2R y) (B2R x)) v.
 Proof.
-intros z post Hp Hz y x up v Fy Fx D H. unfold DyadicAtan.atan2_dir_with in H.
+intros z post Hp Hz y x up v Fy Fx D H. unfold DyadicAtan.atan2_dir_rest_with in H.
 rewrite (fin_not_nan y Fy), (fin_not_nan x Fx) in H. cbn [orb] in H.
 destruct (atn_eq_zero y Fy) as (Z1 & Z2).
 destruct (eq y zero) eqn:Ey0; cbv iota in H.
@@ -585,6 +601,30 @@ destruct (gt x zero) eqn:Gx; cbv beta iota in H.
   intros n a Hn Ha. exact (ev_atan2_correct y x n a Hn Fy Fx Z2 X2 Ha).
 Qed.
 
+(** Stage 0, where its rounding test fails the stages after the first one
+    ([AccAtan2.fast_acc_atan2_dir2_correct]) and the loop, and where it
+    does not take [y] and [x], [atan2_dir_rest_post]. *)
+Lemma atan2_dir_post :
+  forall z post, rounds_post post -> driver_post z post ->
+  forall y x up v,
+  is_finite y = true -> is_finite x = true -> (B2R y <> 0 \/ 0 < B2R x)%R ->
+  DyadicAtan.atan2_dir_with z y x up = Some v ->
+  post up (Ratan2 (B2R y) (B2R x)) v.
+Proof.
+intros z post Hp Hz y x up v Fy Fx D H. unfold DyadicAtan.atan2_dir_with in H.
+destruct (DyadicAtan.fast_atan2_dir0 false y x up) as [o|] eqn:E;
+  [|exact (atan2_dir_rest_post z post Hp Hz y x up v Fy Fx D H)].
+destruct (FastAtan2Row.fast_atan2_dir0_correct false y x up o E) as (_ & _ & Y0 & X0 & C).
+destruct o as [w|]; cbv beta iota in H.
+{ injection H as <-. apply Hp. exact (C w eq_refl). }
+destruct (DyadicAtan.fast_acc_atan2_dir2 false y x up) as [[w|]|] eqn:F; cbv beta iota in H;
+  [| | discriminate H].
+{ injection H as <-. apply Hp.
+  exact (AccAtan2.fast_acc_atan2_dir2_correct false y x up _ Fy Fx Y0 X0 F). }
+apply (Hz (DyadicAtan.ev_atan2 y x) up 1%nat); [|exact H].
+intros n a Hn Ha. exact (ev_atan2_correct y x n a Hn Fy Fx Y0 X0 Ha).
+Qed.
+
 Theorem atan2_dir_correct :
   forall y x up v,
   is_finite y = true -> is_finite x = true -> (B2R y <> 0 \/ 0 < B2R x)%R ->
@@ -599,11 +639,12 @@ Theorem atan2_dir_side :
   f64_side up (Ratan2 (B2R y) (B2R x)) v.
 Proof. exact (atan2_dir_post Dyadic.ziv f64_side rounds_side ziv_side). Qed.
 
-Theorem atan2_dir_strict :
+Lemma atan2_dir_rest_strict :
   forall y x up v,
-  DyadicAtan.atan2_dir_with ziv_strict y x up = Some v -> DyadicAtan.atan2_dir y x up = Some v.
+  DyadicAtan.atan2_dir_rest_with ziv_strict y x up = Some v ->
+  DyadicAtan.atan2_dir_rest_with Dyadic.ziv y x up = Some v.
 Proof.
-intros y x up v. unfold DyadicAtan.atan2_dir, DyadicAtan.atan2_dir_with.
+intros y x up v. unfold DyadicAtan.atan2_dir_rest_with.
 destruct (is_nan y || is_nan x); [exact (fun h => h)|].
 destruct (eq y zero).
 { destruct (negb (Bsign x)); [exact (fun h => h) | apply pi_times_strict]. }
@@ -621,11 +662,23 @@ destruct (gt x zero).
     [exact (fun h => h) | apply ziv_strict_ziv | exact (fun h => h)].
 Qed.
 
+Theorem atan2_dir_strict :
+  forall y x up v,
+  DyadicAtan.atan2_dir_with ziv_strict y x up = Some v -> DyadicAtan.atan2_dir y x up = Some v.
+Proof.
+intros y x up v. unfold DyadicAtan.atan2_dir, DyadicAtan.atan2_dir_with.
+destruct (DyadicAtan.fast_atan2_dir0 false y x up) as [[w|]|];
+  [exact (fun h => h) | | apply atan2_dir_rest_strict].
+destruct (DyadicAtan.fast_acc_atan2_dir2 false y x up) as [[w|]|]; cbv beta iota;
+  [exact (fun h => h) | apply ziv_strict_ziv | exact (fun h => h)].
+Qed.
+
 Lemma atan2_dir_inf_pos :
   forall y up, is_finite y = true ->
   exists s', DyadicAtan.atan2_dir_with ziv_strict y (B754_infinity false) up = Some (B754_zero s' : f64).
 Proof.
 intros y up Fy.
+rewrite atan2_dir_rest_eq by (intros (_ & F & _); discriminate F).
 destruct y as [s|s| |s m e Hb]; try discriminate Fy;
   exists s; destruct s, up; vm_compute; reflexivity.
 Qed.
@@ -641,7 +694,8 @@ intros y up Fy Y0.
 assert (Ey0 : eq y zero = false)
   by (destruct (eq y zero) eqn:E0; [apply (proj1 (atn_eq_zero y Fy)) in E0; contradiction
                                     | reflexivity]).
-unfold DyadicAtan.atan2_dir_with.
+rewrite atan2_dir_rest_eq by (intros (_ & F & _); discriminate F).
+unfold DyadicAtan.atan2_dir_rest_with.
 rewrite (fin_not_nan y Fy), Ey0, (fin_neq_inf y Fy), (fin_neq_ninf y Fy).
 replace (eq (B754_infinity true : f64) infinity) with false by (vm_compute; reflexivity).
 replace (eq (B754_infinity true : f64) DyadicExp.neg_infinity) with true
@@ -686,7 +740,8 @@ Proof.
 intros s x up Fx.
 assert (E : DyadicAtan.atan2_dir_with ziv_strict (B754_infinity s) x up =
             DyadicAtan.pi_times_with ziv_strict (copysign DyadicLog.half (B754_infinity s)) up).
-{ unfold DyadicAtan.atan2_dir_with.
+{ rewrite atan2_dir_rest_eq by (intros (F & _); discriminate F).
+  unfold DyadicAtan.atan2_dir_rest_with.
   rewrite (fin_not_nan x Fx), (fin_neq_inf x Fx), (fin_neq_ninf x Fx).
   replace (eq (B754_infinity s) zero) with false by (destruct s; vm_compute; reflexivity).
   replace (eq (B754_infinity s) infinity || eq (B754_infinity s) DyadicExp.neg_infinity)
